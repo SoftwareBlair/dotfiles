@@ -9,15 +9,16 @@
 {
   "diff_view_style": "unified",
   "outline_panel": {
-    "dock": "right",
+    "dock": "left",
   },
   "git_panel": {
-    "dock": "right",
+    "dock": "left",
   },
   "text_rendering_mode": "subpixel",
   "agent_servers": {
     "claude-acp": {
       "default_config_options": {
+        "model": "claude-fable-5-1",
         "mode": "plan"
       },
       "type": "registry"
@@ -31,7 +32,7 @@
   },
   "redact_private_values": false,
   "collaboration_panel": {
-    "dock": "right",
+    "dock": "left",
     "default_width": 240.0,
   },
   "telemetry": {
@@ -48,7 +49,7 @@
   "formatter": "prettier",
   "buffer_font_family": "Liga SFMono Nerd Font",
   "agent": {
-    "dock": "left",
+    "dock": "right",
     "favorite_models": [
       {
         "provider": "copilot_chat",
@@ -90,12 +91,19 @@
         "context7_api_key": "ctx7sk-671570ae-85b5-49d7-abee-cff3e74075fb",
       },
     },
+    "Sanity": {
+      "enabled": true,
+      "headers": {
+        "Authorization": "Bearer skTGKHOYW394znMk7JeigFtP1JKlAwSobH1FAuhmRJmBUyWRAGenUNXhXtyUc14VQY4rTrbGYXoGEhQPR"
+      },
+      "url": "https://mcp.sanity.io"
+    },
   },
   "format_on_save": "on",
   "icon_theme": "Symbols Icon Theme",
   "lsp_document_colors": "background",
   "project_panel": {
-    "dock": "right",
+    "dock": "left",
     "indent_size": 16,
   },
   "terminal": {
