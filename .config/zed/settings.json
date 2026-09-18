@@ -19,12 +19,12 @@
     "claude-acp": {
       "default_config_options": {
         "model": "claude-fable-5-1",
-        "mode": "plan"
+        "mode": "plan",
       },
-      "type": "registry"
+      "type": "registry",
     },
     "github-copilot-cli": {
-      "type": "registry"
+      "type": "registry",
     },
     "github-copilot": {
       "type": "registry",
@@ -84,21 +84,6 @@
   },
   "agent_ui_font_size": 14.0,
   "buffer_font_size": 13.0,
-  "context_servers": {
-    "mcp-server-context7": {
-      "enabled": false,
-      "settings": {
-        "context7_api_key": "ctx7sk-671570ae-85b5-49d7-abee-cff3e74075fb",
-      },
-    },
-    "Sanity": {
-      "enabled": true,
-      "headers": {
-        "Authorization": "Bearer skTGKHOYW394znMk7JeigFtP1JKlAwSobH1FAuhmRJmBUyWRAGenUNXhXtyUc14VQY4rTrbGYXoGEhQPR"
-      },
-      "url": "https://mcp.sanity.io"
-    },
-  },
   "format_on_save": "on",
   "icon_theme": "Symbols Icon Theme",
   "lsp_document_colors": "background",
