@@ -135,6 +135,10 @@ configuration and `GIT_CONFIG_GLOBAL` overrides.
 The shell loads plugins from Homebrew, Arch, Fedora or Debian package paths
 when present. Missing plugins do not prevent shell startup. Starship's config
 uses an absolute path, so changing directories does not change the prompt.
+The clock, username, directory and prompt markers use explicit RGB colors
+for consistent shades across terminal themes.
+Use a terminal with true-color support; font rendering and terminal backgrounds
+still depend on your terminal settings.
 
 ## Uninstall
 
