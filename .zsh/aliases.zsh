@@ -1,6 +1,11 @@
-# Aliases using eza
-alias l='eza --all --binary --long --group --header --git --group-directories-first --icons'
-alias grid='eza --grid --all --binary --long --group --header --git --group-directories-first --icons'
+# eza is optional on distributions that do not package it.
+if command -v eza >/dev/null 2>&1; then
+  alias l='eza --all --binary --long --group --header --git --group-directories-first --icons'
+  alias grid='eza --grid --all --binary --long --group --header --git --group-directories-first --icons'
+else
+  alias l='ls -al'
+  alias grid='ls -a'
+fi
 
 # git aliases
 alias g='git'
@@ -24,6 +29,7 @@ tree() {
   default_path="."
   default_ignore=".git|node_modules|dist|build|coverage|*.log|.nyc_output|*.zip"
 
+  command -v eza >/dev/null 2>&1 || { print -u2 'This tree helper requires eza.'; return 1; }
   eza --tree --level=${1:-$default_level} --all --binary --long --header --group-directories-first --ignore-glob=${3:-$default_ignore} ${2:-$default_path} --icons
 }
 

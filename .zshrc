@@ -1,13 +1,52 @@
-[[ -f $HOME/dotfiles/.zsh/aliases.zsh ]] && source $HOME/dotfiles/.zsh/aliases.zsh
-[[ -f $HOME/dotfiles/.zsh/nvm.zsh ]] && source $HOME/dotfiles/.zsh/nvm.zsh
+# Resolve the checkout from this file's symlink, including worktree checkouts.
+typeset -g DOTFILES_DIR="${${(%):-%x}:A:h}"
 
-# zsh-autosuggestions
-source $(brew --prefix)/share/zsh-autosuggestions/zsh-autosuggestions.zsh
+# Homebrew supports both Apple Silicon and Intel installations.
+if ! command -v brew >/dev/null 2>&1 && [[ "$OSTYPE" == darwin* ]]; then
+    if [[ -x /opt/homebrew/bin/brew ]]; then
+        eval "$(/opt/homebrew/bin/brew shellenv)"
+    elif [[ -x /usr/local/bin/brew ]]; then
+        eval "$(/usr/local/bin/brew shellenv)"
+    fi
+fi
 
-# zsh-syntax-highlighting
-source $(brew --prefix)/share/zsh-syntax-highlighting/zsh-syntax-highlighting.zsh
+source "$DOTFILES_DIR/.zsh/aliases.zsh"
+source "$DOTFILES_DIR/.zsh/nvm.zsh"
 
-# z
-[[ -f $(brew --prefix)/etc/profile.d/z.sh ]] && source $(brew --prefix)/etc/profile.d/z.sh
+_dotfiles_source_first() {
+    local candidate
+    for candidate in "$@"; do
+        if [[ -f "$candidate" ]]; then
+            source "$candidate"
+            return
+        fi
+    done
+    return 0
+}
 
-eval "$(starship init zsh)"
+_dotfiles_brew_prefix=''
+if command -v brew >/dev/null 2>&1; then
+    _dotfiles_brew_prefix="$(brew --prefix)"
+fi
+
+_dotfiles_source_first \
+    "${_dotfiles_brew_prefix}/share/zsh-autosuggestions/zsh-autosuggestions.zsh" \
+    /usr/share/zsh/plugins/zsh-autosuggestions/zsh-autosuggestions.zsh \
+    /usr/share/zsh-autosuggestions/zsh-autosuggestions.zsh
+
+_dotfiles_source_first \
+    "${_dotfiles_brew_prefix}/etc/profile.d/z.sh" \
+    "${XDG_DATA_HOME:-$HOME/.local/share}/dotfiles/plugins/z/z.sh"
+
+if command -v starship >/dev/null 2>&1; then
+    eval "$(starship init zsh)"
+fi
+
+# Syntax highlighting must load after other plugins and widget definitions.
+_dotfiles_source_first \
+    "${_dotfiles_brew_prefix}/share/zsh-syntax-highlighting/zsh-syntax-highlighting.zsh" \
+    /usr/share/zsh/plugins/zsh-syntax-highlighting/zsh-syntax-highlighting.zsh \
+    /usr/share/zsh-syntax-highlighting/zsh-syntax-highlighting.zsh
+
+unfunction _dotfiles_source_first
+unset _dotfiles_brew_prefix

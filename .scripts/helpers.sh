@@ -1,7 +1,23 @@
 #!/bin/bash
 
 export DOTFILES_DIR="$( cd "$( dirname "${BASH_SOURCE[0]}" )/.." >/dev/null 2>&1 && pwd )"
-source ../.zsh/colors.zsh
+source "$DOTFILES_DIR/.zsh/colors.zsh"
+
+# Foreground sudo owns authentication and resumes the command after success.
+run_with_sudo() {
+    local status
+    if [[ "${SUDO_NOTICE_SHOWN:-false}" != true ]]; then
+        echo 'Administrator access is required. If prompted, enter your password in this terminal; input is hidden. Setup continues after authentication.' >&2
+        SUDO_NOTICE_SHOWN=true
+    fi
+    if sudo "$@"; then
+        return 0
+    else
+        status=$?
+        echo 'The administrator command failed or was canceled. Stopping this step.' >&2
+        return "$status"
+    fi
+}
 
 move_dotfiles() {
     echo -e "${BackCyan}Moving dotfiles to root...${Off}"
@@ -41,41 +57,119 @@ remove_git_origin_remote() {
 }
 
 symlink_dotfile() {
-    echo -e "${BrMagenta}Linking $1...${Off}"
-    ln -sf $DOTFILES_DIR/$1 $HOME/$1
+    local relative="$1" target="${2:-$HOME/$1}" backup replace=''
+    local source="$DOTFILES_DIR/$relative"
+    if [[ "${SETUP_PLANNED:-false}" == true ]]; then
+        local index action=''
+        for ((index=0; index<${#LINK_PLAN_TARGETS[@]}; index++)); do
+            if [[ "${LINK_PLAN_TARGETS[$index]}" == "$target" ]]; then
+                action="${LINK_PLAN_ACTIONS[$index]}"
+                break
+            fi
+        done
+        [[ -n "$action" ]] || { echo "Unplanned configuration target: $target" >&2; return 1; }
+        if [[ "$action" == keep ]]; then
+            printf 'Kept configuration: %s\n' "$target"
+            return
+        fi
+        if [[ "$action" == create && ( -e "$target" || -L "$target" ) ]]; then
+            echo "Configuration appeared after planning; rerun setup: $target" >&2
+            return 1
+        fi
+    fi
+    if [[ -L "$target" && "$(readlink "$target")" == "$source" ]]; then
+        printf 'Already linked: %s\n' "$target"
+        return
+    fi
+    mkdir -p "$(dirname "$target")"
+    if [[ -e "$target" || -L "$target" ]]; then
+        if [[ "${SETUP_PLANNED:-false}" != true ]]; then
+            printf 'Existing configuration: %s\nReplace it with the repo configuration after backing it up? [y/N]: ' "$target"
+            if ! read -r replace || [[ ! "$replace" =~ ^[Yy]$ ]]; then
+                printf 'Kept existing configuration: %s\n' "$target"
+                return
+            fi
+        fi
+        backup="$(mktemp -d "${target}.backup.XXXXXX")"
+        mv "$target" "$backup/original"
+        printf 'Backup: %s/original\n' "$backup"
+    fi
+    ln -s "$source" "$target"
 }
 
 unlink_dotfile() {
-    echo -e "${BrMagenta}Unlinking $1...${Off}"
-    unlink $HOME/$1
+    local target="${2:-$HOME/$1}"
+    if [[ -L "$target" && "$(readlink "$target")" == "$DOTFILES_DIR/$1" ]]; then
+        unlink "$target"
+    fi
 }
 
-uninstall_nvm() {
-    echo -e "${BackCyan}Uninstalling NVM...${Off}"
-    brew uninstall nvm
-    rm -rf $HOME/.nvm
-    rm -rf $HOME/.npm
+# Uninstall only configuration owned by this checkout. Package removal is separate.
+plan_uninstall() {
+    UNINSTALL_TARGETS=("${ZDOTDIR:-$HOME}/.zshrc" "${ZDOTDIR:-$HOME}/.zshenv" "${XDG_CONFIG_HOME:-$HOME/.config}/starship.toml")
+    UNINSTALL_SOURCES=("$DOTFILES_DIR/.zshrc" "$DOTFILES_DIR/.zshenv" "$DOTFILES_DIR/.config/starship.toml")
+    UNINSTALL_ACTIONS=()
+    UNINSTALL_BACKUPS=()
+    local index target backup latest latest_time timestamp choice
+    for index in 0 1 2; do
+        target="${UNINSTALL_TARGETS[$index]}"
+        latest=''
+        latest_time=-1
+        # Never replace configuration belonging to another setup.
+        if [[ ( -e "$target" || -L "$target" ) &&
+            ! ( -L "$target" && "$(readlink "$target")" == "${UNINSTALL_SOURCES[$index]}" ) ]]; then
+            UNINSTALL_ACTIONS+=(keep)
+            UNINSTALL_BACKUPS+=("")
+            continue
+        fi
+        for backup in "$target".backup.*/original; do
+            [[ -e "$backup" || -L "$backup" ]] || continue
+            if [[ "$PLATFORM" == macos ]]; then
+                timestamp="$(stat -f %m "${backup%/original}")"
+            else
+                timestamp="$(stat -c %Y "${backup%/original}")"
+            fi
+            if (( timestamp > latest_time )); then
+                latest="$backup"
+                latest_time="$timestamp"
+            fi
+        done
+        if [[ -n "$latest" ]]; then
+            printf 'Backup available for %s: %s\nRestore this backup? [y/N]: ' "$target" "$latest"
+            read -r choice || return 1
+            if [[ "$choice" =~ ^[Yy]$ ]]; then
+                UNINSTALL_ACTIONS+=(restore)
+                UNINSTALL_BACKUPS+=("$latest")
+                continue
+            fi
+        fi
+        UNINSTALL_ACTIONS+=(remove)
+        UNINSTALL_BACKUPS+=("")
+    done
 }
 
 revert_setup() {
-    echo -e "\n"
-    echo -e "${BackCyan}Revert Setup${Off}"
-    echo -e "${Red}Reverting setup is recommended if you want to undo the changes made by setup.sh.${Off}"
-    echo -e "${Red}This will uninstall NVM, unlink dotfiles, uninstall Homebrew, and remove the .nvm and .npm directories. You will need to manually delete the .gitconfig file and Xcode Command Line Tools.${Off}"
-
-    echo -e "${Purple}Do you want to revert setup? (y/n): ${Off}"
-    read revert_setup
-    if [[ $revert_setup = [Yy]* ]]; then
-        echo -e "${Blue}Reverting setup...${Off}"
-        uninstall_nvm
-        brew uninstall starship
-        brew uninstall eza
-        brew uninstall warp
-        brew uninstall raycast
-        unlink_dotfile ".zshrc"
-        unlink_dotfile ".config"
-        unlink_dotfile ".warp"
-        rm $HOME/.zprofile
-        /bin/bash -c "$(curl -fsSL https://raw.githubusercontent.com/Homebrew/install/HEAD/uninstall.sh)"
-    fi
+    local index target backup
+    for index in 0 1 2; do
+        target="${UNINSTALL_TARGETS[$index]}"
+        [[ "${UNINSTALL_ACTIONS[$index]}" != keep ]] || { printf 'Kept existing configuration: %s\n' "$target"; continue; }
+        if [[ -e "$target" || -L "$target" ]]; then
+            [[ -L "$target" && "$(readlink "$target")" == "${UNINSTALL_SOURCES[$index]}" ]] || {
+                echo "Configuration changed after planning; rerun uninstall: $target" >&2
+                return 1
+            }
+        fi
+        backup="${UNINSTALL_BACKUPS[$index]}"
+        if [[ "${UNINSTALL_ACTIONS[$index]}" == restore ]]; then
+            [[ -e "$backup" || -L "$backup" ]] || { echo "Backup disappeared: $backup" >&2; return 1; }
+        fi
+        [[ ! -L "$target" ]] || unlink "$target"
+        if [[ "${UNINSTALL_ACTIONS[$index]}" == restore ]]; then
+            mkdir -p "$(dirname "$target")"
+            mv "$backup" "$target"
+            printf 'Restored: %s\n' "$target"
+        else
+            printf 'Removed repo configuration: %s\n' "$target"
+        fi
+    done
 }

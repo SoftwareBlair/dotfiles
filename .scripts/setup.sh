@@ -1,15 +1,21 @@
 #!/bin/bash
 
-source ./helpers.sh
-source ../.zsh/colors.zsh
+set -euo pipefail
+
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+source "$SCRIPT_DIR/helpers.sh"
+source "$SCRIPT_DIR/linux.sh"
+source "$SCRIPT_DIR/state.sh"
 
 install_xcode_command_line_tools() {
     echo -e "${BackCyan}Checking for Xcode Command Line Tools...${Off}"
     if xcode-select -p &>/dev/null; then
         echo -e "${Cyan}Xcode Command Line Tools are already installed.${Off}"
         
+        if [[ "${SETUP_PLANNED:-false}" != true ]]; then
         echo -e "${Purple}Do you want to check for software updates? (y/n): ${Off}"
-        read answer
+            read -r answer
+        fi
         if [[ $answer = [Yy]* ]]; then
             softwareupdate -ia --verbose
         else
@@ -17,7 +23,7 @@ install_xcode_command_line_tools() {
         fi
     else
         echo -e "${Blue}Xcode Command Line Tools are not installed. Installing now...${Off}"
-        sudo xcode-select --install
+        run_with_sudo xcode-select --install
     fi
 
     echo -e "\n"
@@ -29,12 +35,13 @@ install_homebrew() {
     if command -v brew &>/dev/null; then
         echo -e "${Cyan}Homebrew is already installed.${Off}"
 
+        if [[ "${SETUP_PLANNED:-false}" != true ]]; then
         echo -e "${Purple}Do you want to update Homebrew? (y/n): ${Off}"
-        read update_brew
+            read -r update_brew
+        fi
         if [[ $update_brew = [Yy]* ]]; then
             echo -e "${Blue}Updating Homebrew...${Off}"
             brew update
-            brew upgrade
         else
             echo -e "${Yellow}Skipping Homebrew update.${Off}"
         fi
@@ -42,42 +49,65 @@ install_homebrew() {
         echo -e "${Blue}Homebrew is not installed. Installing now...${Off}"
         /bin/bash -c "$(curl -fsSL https://raw.githubusercontent.com/Homebrew/install/HEAD/install.sh)"
 
-        (echo; echo 'eval "$(/opt/homebrew/bin/brew shellenv)"') >> ~/.zprofile
-        eval "$(/opt/homebrew/bin/brew shellenv)"
+        local brew_bin
+        if [[ -x /opt/homebrew/bin/brew ]]; then
+            brew_bin=/opt/homebrew/bin/brew
+        else
+            brew_bin=/usr/local/bin/brew
+        fi
+        printf '\neval "$(%s shellenv)"\n' "$brew_bin" >> "$HOME/.zprofile"
+        eval "$("$brew_bin" shellenv)"
     fi
 
     echo -e "\n"
 }
 
+plan_git_configuration() {
+    GIT_PLAN_ENABLED=false
+    GIT_PLAN_FILES=()
+    local consent='' file existing=false
+    printf 'Configure Git identity and common settings? [y/N]: '
+    read -r consent || return 1
+    [[ "$consent" =~ ^[Yy]$ ]] || return 0
+    if [[ -n "${GIT_CONFIG_GLOBAL:-}" ]]; then
+        GIT_PLAN_FILES=("$GIT_CONFIG_GLOBAL")
+    else
+        GIT_PLAN_FILES=("$HOME/.gitconfig" "${XDG_CONFIG_HOME:-$HOME/.config}/git/config")
+    fi
+    for file in "${GIT_PLAN_FILES[@]}"; do
+        [[ ! -e "$file" ]] || existing=true
+    done
+    if [[ "$existing" == true ]]; then
+        printf 'Existing Git configuration found. Update setup-managed settings? [y/N]: '
+        read -r consent || return 1
+        [[ "$consent" =~ ^[Yy]$ ]] || return 0
+    fi
+    printf 'Git name: '
+    read -r GIT_PLAN_NAME || return 1
+    printf 'Git email: '
+    read -r GIT_PLAN_EMAIL || return 1
+    [[ -n "$GIT_PLAN_NAME" && -n "$GIT_PLAN_EMAIL" ]] || { echo 'Git name and email are required.' >&2; return 1; }
+    printf 'Use rebase when pulling? [y/N]: '
+    read -r GIT_PLAN_REBASE || return 1
+    GIT_PLAN_ENABLED=true
+}
+
 configure_git() {
-    echo -e "${BackCyan}Git Configuration${Off}"
-    echo -e "${Purple}Do you want to set common git config values? (y/n): ${Off}"
-    read git_config
-    if [[ $git_config = [Yy]* ]]; then
-            if [ -f ~/.gitconfig ]; then
-                echo -e "${Cyan}Git config already exists.${Off}"
-
-                echo -e "${Purple}Do you want to overwrite your git config? (y/n): ${Off}"
-                read overwrite_git_config
-                if [[ $overwrite_git_config = [Yy]* ]]; then
-                    echo -e "${Blue}Overwriting git config...${Off}"
-                    rm ~/.gitconfig
-                    touch ~/.gitconfig
-                else
-                    echo -e "${Yellow}Skipping git config overwrite.${Off}"
-                fi
-            else
-                echo -e "${Blue}Creating git config...${Off}"
-                touch ~/.gitconfig
-            fi
-        read -p "Enter your name: " git_name
-        read -p "Enter your email: " git_email
-        read -p "Set VS Code as your preffered editor? (y/n): " git_editor
-        read -p "Set rebasing as default merge strategy? (y/n): " git_rebase
-
+    if [[ "${SETUP_PLANNED:-false}" != true ]]; then
+        plan_git_configuration || return 0
+    fi
+    [[ "$GIT_PLAN_ENABLED" == true ]] || { echo 'Kept existing Git configuration.'; return 0; }
+    local file backup
+    for file in "${GIT_PLAN_FILES[@]}"; do
+        if [[ -f "$file" ]]; then
+            backup="$(mktemp -d "${file}.backup.XXXXXX")"
+            cp -p "$file" "$backup/original"
+            printf 'Backup: %s/original\n' "$backup"
+        fi
+    done
         echo "Setting git config values..."
-        git config --global user.name "$git_name"
-        git config --global user.email "$git_email"
+        git config --global user.name "$GIT_PLAN_NAME"
+        git config --global user.email "$GIT_PLAN_EMAIL"
         git config --global init.defaultBranch main
         git config --global filter.lfs.clean "git-lfs clean -- %f"
         git config --global filter.lfs.smudge "git-lfs smudge -- %f"
@@ -85,41 +115,22 @@ configure_git() {
         git config --global filter.lfs.required true
         git config --global alias.hist "log --pretty=format:\"%h %ad | %s%d [%an]\" --graph --date=short"
 
-        if [[ $git_editor = [Yy]* ]]; then
-            if command -v code &>/dev/null; then
-                git config --global core.editor "code --wait"
-            else
-                echo -e "${Red}VS Code is not installed.${Off}"
-                echo -e "${Purple}Do you want to install VS Code? (y/n): ${Off}"
-                read install_vscode
-                if [[ $install_vscode = [Yy]* ]]; then
-                    echo -e "${Blue}Installing VS Code...${Off}"
-                    brew install --cask visual-studio-code
-                    git config --global core.editor "code --wait"
-                else
-                    echo -e "${Yellow}Skipping VS Code installation.${Off}"
-                fi
-            fi
-        fi
-
-        if [[ $git_rebase = [Yy]* ]]; then
+        if [[ $GIT_PLAN_REBASE = [Yy]* ]]; then
             git config --global pull.rebase true
         fi
-    else
-        echo -e "${Yellow}Skipping git config.${Off}"
-    fi
 
-    echo -e "\n"
 }
 
 # https://www.nerdfonts.com
 install_hack_nerd_font() {
     echo -e "${BackCyan}Checking for Hack Nerd Font...${Off}"
-    if [ -f ~/Library/Fonts/Hack\ Regular\ Nerd\ Font\ Complete.ttf ]; then
+    if brew list --cask font-hack-nerd-font >/dev/null 2>&1; then
         echo -e "${Cyan}Hack Nerd Font is already installed.${Off}"
 
+        if [[ "${SETUP_PLANNED:-false}" != true ]]; then
         echo -e "${Purple}Do you want to update Hack Nerd Font? (y/n): ${Off}"
-        read update_hack_nerd_font
+            read -r update_hack_nerd_font
+        fi
         if [[ $update_hack_nerd_font = [Yy]* ]]; then
             echo -e "${Blue}Updating Hack Nerd Font...${Off}"
             brew upgrade font-hack-nerd-font
@@ -140,8 +151,10 @@ install_starship() {
     if command -v starship &>/dev/null; then
         echo -e "${Cyan}Starship is already installed.${Off}"
 
+        if [[ "${SETUP_PLANNED:-false}" != true ]]; then
         echo -e "${Purple}Do you want to update Starship? (y/n): ${Off}"
-        read update_starship
+            read -r update_starship
+        fi
         if [[ $update_starship = [Yy]* ]]; then
             echo -e "${Blue}Updating Starship...${Off}"
             brew upgrade starship
@@ -162,8 +175,10 @@ install_eza() {
     if command -v eza &>/dev/null; then
         echo -e "${Cyan}Eza is already installed.${Off}"
 
+        if [[ "${SETUP_PLANNED:-false}" != true ]]; then
         echo -e "${Purple}Do you want to update Eza? (y/n): ${Off}"
-        read update_eza
+            read -r update_eza
+        fi
         if [[ $update_eza = [Yy]* ]]; then
             echo -e "${Blue}Updating Eza...${Off}"
             brew upgrade eza
@@ -178,73 +193,10 @@ install_eza() {
     echo -e "\n"
 }
 
-# https://www.warp.dev/
-install_warp() {
-    echo -e "${BackCyan}Checking for Warp...${Off}"
-    if command -v warp &>/dev/null; then
-        echo -e "${Cyan}Warp is already installed.${Off}"
-
-        echo -e "${Purple}Do you want to update Warp? (y/n): ${Off}"
-        read update_warp
-        if [[ $update_warp = [Yy]* ]]; then
-            echo -e "${Blue}Updating Warp...${Off}"
-            brew upgrade warp
-        else
-            echo -e "${Yellow}Skipping Warp update.${Off}"
-        fi
-    else
-        echo -e "${Blue}Warp is not installed. Installing now...${Off}"
-        brew install --cask warp
-    fi
-
-    echo -e "\n"
-}
-
-# https://www.raycast.com/
-install_raycast() {
-    echo -e "${BackCyan}Checking for Raycast...${Off}"
-    if command -v raycast &>/dev/null; then
-        echo -e "${Cyan}Raycast is already installed.${Off}"
-
-        echo -e "${Purple}Do you want to update Raycast? (y/n): ${Off}"
-        read update_raycast
-        if [[ $update_raycast = [Yy]* ]]; then
-            echo -e "${Blue}Updating Raycast...${Off}"
-            brew upgrade raycast
-        else
-            echo -e "${Yellow}Skipping Raycast update.${Off}"
-        fi
-    else
-        echo -e "${Blue}Raycast is not installed. Installing now...${Off}"
-        brew install --cask raycast
-    fi
-
-    echo -e "\n"
-}
-
 symlink_dotfiles() {
-    echo -e "${BackCyan}Symlink Dotfile${Off}"
-    echo -e "${Blue}Symlinking dotfiles...${Off}"
-
-    if [[ -L $HOME/.zshrc ]]; then
-        echo -e "${Cyan}.zshrc is already symlinked.${Off}"
-    else
-        symlink_dotfile ".zshrc"
-    fi
-
-    if [[ -L $HOME/.config ]]; then
-        echo -e "${Cyan}.config is already symlinked.${Off}"
-    else
-        symlink_dotfile ".config"
-    fi
-
-    if [[ -L $HOME/.warp ]]; then
-        echo -e "${Cyan}.warp is already symlinked.${Off}"
-    else
-        symlink_dotfile ".warp"
-    fi
-
-    echo -e "\n"
+    symlink_dotfile ".zshrc" "${ZDOTDIR:-$HOME}/.zshrc"
+    symlink_dotfile ".zshenv" "${ZDOTDIR:-$HOME}/.zshenv"
+    symlink_dotfile ".config/starship.toml" "${XDG_CONFIG_HOME:-$HOME/.config}/starship.toml"
 }
 
 install_zsh_plugins() {
@@ -253,8 +205,10 @@ install_zsh_plugins() {
     if [ -d $(brew --prefix)/share/zsh-autosuggestions ]; then
         echo -e "${Cyan}zsh-autosuggestions is already installed.${Off}"
 
+        if [[ "${SETUP_PLANNED:-false}" != true ]]; then
         echo -e "${Purple}Do you want to update zsh-autosuggestions? (y/n): ${Off}"
-        read update_zsh_autosuggestions
+            read -r update_zsh_autosuggestions
+        fi
         if [[ $update_zsh_autosuggestions = [Yy]* ]]; then
             echo -e "${Blue}Updating zsh-autosuggestions...${Off}"
             brew upgrade zsh-autosuggestions
@@ -271,8 +225,10 @@ install_zsh_plugins() {
     if [ -d $(brew --prefix)/share/zsh-syntax-highlighting ]; then
         echo -e "${Cyan}zsh-syntax-highlighting is already installed.${Off}"
 
+        if [[ "${SETUP_PLANNED:-false}" != true ]]; then
         echo -e "${Purple}Do you want to update zsh-syntax-highlighting? (y/n): ${Off}"
-        read update_zsh_syntax_highlighting
+            read -r update_zsh_syntax_highlighting
+        fi
         if [[ $update_zsh_syntax_highlighting = [Yy]* ]]; then
             echo -e "${Blue}Updating zsh-syntax-highlighting...${Off}"
             brew upgrade zsh-syntax-highlighting
@@ -289,8 +245,10 @@ install_zsh_plugins() {
     if [ -f $(brew --prefix)/etc/profile.d/z.sh ]; then
         echo -e "${Cyan}z is already installed.${Off}"
 
+        if [[ "${SETUP_PLANNED:-false}" != true ]]; then
         echo -e "${Purple}Do you want to update z? (y/n): ${Off}"
-        read update_z
+            read -r update_z
+        fi
         if [[ $update_z = [Yy]* ]]; then
             echo -e "${Blue}Updating z...${Off}"
             brew upgrade z
@@ -305,81 +263,274 @@ install_zsh_plugins() {
 
 # https://github.com/nvm-sh/nvm
 install_nvm() {
-    echo -e "${BackCyan}Checking for NVM...${Off}"
+    export NVM_DIR="${NVM_DIR:-$HOME/.nvm}"
+    local new_nvm=false new_corepack=false node_status=0 directory existing found new_default=false
+    local before_versions=() new_versions=()
+    if [[ ! -d "$NVM_DIR" || -z "$(ls -A "$NVM_DIR")" ]]; then new_nvm=true; fi
+    if [[ ! -s "$NVM_DIR/nvm.sh" ]]; then
+        mkdir -p "$NVM_DIR"
+        # Pin the installer; do not let it edit shell startup files.
+        local installer
+        installer="$(mktemp)"
+        curl -fsSL https://raw.githubusercontent.com/nvm-sh/nvm/v0.40.8/install.sh -o "$installer"
+        if PROFILE=/dev/null bash "$installer"; then node_status=0; else node_status=$?; fi
+        if [[ "$new_nvm" == true ]]; then track_tree nvm_files "$NVM_DIR"; fi
+        [[ "$node_status" == 0 ]] || return "$node_status"
+        rm -f "$installer"
+    fi
+    # NVM is not compatible with nounset in all versions.
+    set +u
+    source "$NVM_DIR/nvm.sh"
+    for directory in "$NVM_DIR"/versions/node/*; do
+        [[ ! -d "$directory" ]] || before_versions+=("$directory")
+    done
+    if [[ "$(nvm version default)" == N/A ]]; then
+        if nvm install --lts; then node_status=0; else node_status=$?; fi
+        for directory in "$NVM_DIR"/versions/node/*; do
+            [[ -d "$directory" ]] || continue
+            found=false
+            for existing in "${before_versions[@]}"; do
+                [[ "$directory" != "$existing" ]] || found=true
+            done
+            if [[ "$found" == false ]]; then
+                new_versions+=("$directory")
+                track_tree node "$directory"
+            fi
+        done
+        [[ "$node_status" == 0 ]] || return "$node_status"
+        [[ -e "$NVM_DIR/alias/default" || -L "$NVM_DIR/alias/default" ]] || new_default=true
+        nvm alias default 'lts/*'
+        if [[ "$new_default" == true && -f "$NVM_DIR/alias/default" ]]; then track_owned_file "$NVM_DIR/alias/default"; fi
+    fi
+    nvm use default
+    set -u
+    # Corepack is not bundled with every Node release. Install it into the
+    # selected NVM version and provision both managers without editing a project.
+    (
+        cd "$HOME"
+        if ! npm list --global --depth=0 corepack >/dev/null 2>&1; then new_corepack=true; fi
+        npm install --global corepack@latest
+        if [[ "$new_corepack" == true ]]; then track_install corepack "$NVM_BIN"; fi
+        corepack enable --install-directory "$NVM_BIN" yarn pnpm
+        corepack install --global yarn@stable pnpm@latest
+    )
+    for directory in "${new_versions[@]}"; do track_tree node "$directory"; done
+    if [[ "$new_nvm" == true ]]; then track_tree nvm_files "$NVM_DIR"; fi
+}
 
-    if command -v nvm &>/dev/null; then
-        echo -e "${Cyan}NVM is already installed.${Off}"
+usage() {
+    cat <<'HELP'
+Usage: bash .scripts/setup.sh [--dry-run | -c COMMAND]
+Supports macOS, Arch, Fedora and Debian.
+Commands: install_dependencies, configure_git, symlink_dotfiles, install_nvm,
+          install_starship, install_eza, install_github_cli, install_zsh_plugins,
+          install_hack_nerd_font, uninstall,
+          install_xcode_command_line_tools, install_homebrew
+Run --dry-run to inspect the setup without modifying your machine.
+HELP
+}
 
-        echo -e "${Purple}Do you want to update NVM? (y/n): ${Off}"
-        read update_nvm
-        if [[ $update_nvm = [Yy]* ]]; then
-            echo -e "${Blue}Updating NVM...${Off}"
-            brew upgrade nvm
-        else
-            echo -e "${Yellow}Skipping NVM update.${Off}"
+print_setup_preview() {
+        printf 'Platform: %s\nRepository: %s\n' "$PLATFORM" "$DOTFILES_DIR"
+        case "$PLATFORM" in
+            macos) echo 'Packages: Xcode CLI tools and Homebrew; GitHub CLI, Starship, eza, zsh plugins, z, Hack Nerd Font; go, python' ;;
+            arch) echo 'Packages: pacman -Syu --needed zsh git curl ca-certificates github-cli starship eza zsh-autosuggestions zsh-syntax-highlighting ttf-hack-nerd docker go python python-pip' ;;
+            fedora) echo 'Packages: dnf install zsh git curl ca-certificates gh zsh-autosuggestions zsh-syntax-highlighting fontconfig unzip moby-engine docker-cli golang python3 python3-pip; eza' ;;
+            debian) echo 'Packages: apt-get update; apt-get install zsh git curl ca-certificates zsh-autosuggestions zsh-syntax-highlighting fontconfig unzip docker.io golang-go python3 python3-pip python3-venv; docker-cli where packaged separately; eza; gh from GitHub’s signed APT repository' ;;
+        esac
+        [[ "$PLATFORM" == macos ]] || echo 'Linux: upstream Starship if missing; upstream z plugin'
+        if [[ "$PLATFORM" == debian ]]; then
+            echo 'eza: native APT package, or the signed deb.gierens.de repository if unavailable'
         fi
+        if [[ "$PLATFORM" == fedora || "$PLATFORM" == debian ]]; then
+            echo 'Font: Hack Nerd Font v3.5.1 archive into the user fonts directory'
+        fi
+        echo 'All platforms: upstream NVM and default Node LTS; Corepack, Yarn stable and pnpm latest'
+        if [[ "$PLATFORM" != macos ]]; then
+            echo 'Docker runtime: start with sudo systemctl enable --now docker on systemd hosts'
+        fi
+        printf 'Shell links: %s/.zshrc, %s/.zshenv\n' "${ZDOTDIR:-$HOME}" "${ZDOTDIR:-$HOME}"
+        echo 'Starship link: XDG config directory; existing configurations kept unless replacement is approved'
+}
+
+collect_setup_choices() {
+    local requested="$1" target source choice='' index
+    SETUP_PLANNED=false
+    GIT_PLAN_ENABLED=false
+    LINK_PLAN_TARGETS=()
+    LINK_PLAN_ACTIONS=()
+    answer=n
+    update_brew=n
+    update_hack_nerd_font=n
+    update_starship=n
+    update_eza=n
+    update_zsh_autosuggestions=n
+    update_zsh_syntax_highlighting=n
+    update_z=n
+    if [[ "$PLATFORM" == macos ]]; then
+        case "$requested" in
+            full|install_dependencies|install_homebrew|install_starship|install_eza|install_zsh_plugins|install_hack_nerd_font)
+                printf 'Update existing Homebrew tools used by this step? [y/N]: '
+                read -r choice || return 1
+                if [[ "$choice" =~ ^[Yy]$ ]]; then
+                    update_brew=y
+                    update_hack_nerd_font=y
+                    update_starship=y
+                    update_eza=y
+                    update_zsh_autosuggestions=y
+                    update_zsh_syntax_highlighting=y
+                    update_z=y
+                fi ;;
+        esac
+        case "$requested" in
+            full|install_dependencies|install_xcode_command_line_tools)
+                printf 'Install available macOS software updates if CLI tools already exist? [y/N]: '
+                read -r answer || return 1 ;;
+        esac
+    fi
+    case "$requested" in
+        uninstall|revert_setup) plan_uninstall || return 1
+            plan_package_removal || return 1 ;;
+    esac
+    case "$requested" in
+        full|configure_git) plan_git_configuration || return 1 ;;
+    esac
+    case "$requested" in
+        full|symlink_dotfiles)
+            local targets=("${ZDOTDIR:-$HOME}/.zshrc" "${ZDOTDIR:-$HOME}/.zshenv" "${XDG_CONFIG_HOME:-$HOME/.config}/starship.toml")
+            local sources=("$DOTFILES_DIR/.zshrc" "$DOTFILES_DIR/.zshenv" "$DOTFILES_DIR/.config/starship.toml")
+            for index in 0 1 2; do
+                target="${targets[$index]}"
+                source="${sources[$index]}"
+                LINK_PLAN_TARGETS+=("$target")
+                if [[ -L "$target" && "$(readlink "$target")" == "$source" ]]; then
+                    LINK_PLAN_ACTIONS+=(keep)
+                elif [[ -e "$target" || -L "$target" ]]; then
+                    printf 'Existing configuration: %s\nReplace it after backing it up? [y/N]: ' "$target"
+                    read -r choice || return 1
+                    if [[ "$choice" =~ ^[Yy]$ ]]; then
+                        LINK_PLAN_ACTIONS+=(replace)
+                    else
+                        LINK_PLAN_ACTIONS+=(keep)
+                    fi
+                else
+                    LINK_PLAN_ACTIONS+=(create)
+                fi
+            done ;;
+    esac
+}
+
+show_setup_choices() {
+    local requested="$1" index
+    printf '\nSetup summary\n'
+    if [[ "$requested" == full ]]; then
+        print_setup_preview
     else
-        echo -e "${Blue}NVM is not installed. Installing now...${Off}"
-        brew install nvm
-
-        if [ ! -d ~/.nvm ]; then
-            echo -e "${Blue}Creating .nvm directory...${Off}"
-            mkdir ~/.nvm
+        printf 'Platform: %s\nStep: %s\n' "$PLATFORM" "$requested"
+    fi
+    if [[ "$PLATFORM" == macos ]]; then
+        printf 'Update existing Homebrew tools: %s\nmacOS software updates: %s\n' "$update_brew" "$answer"
+    fi
+    if [[ "$GIT_PLAN_ENABLED" == true ]]; then
+        printf 'Git: %s <%s>; rebase choice: %s; back up existing configuration\n' "$GIT_PLAN_NAME" "$GIT_PLAN_EMAIL" "$GIT_PLAN_REBASE"
+    else
+        echo 'Git: keep current settings'
+    fi
+    if [[ "$requested" == uninstall || "$requested" == revert_setup ]]; then
+        for index in 0 1 2; do
+            printf '%s: %s\n' "${UNINSTALL_ACTIONS[$index]}" "${UNINSTALL_TARGETS[$index]}"
+        done
+        if [[ "$UNINSTALL_PACKAGES" == true ]]; then
+            for ((index=0; index<${#UNINSTALL_VALUES[@]}; index++)); do
+                printf '%s recorded %s: %s\n' "${UNINSTALL_PACKAGE_ACTIONS[$index]}" "${UNINSTALL_KINDS[$index]}" "${UNINSTALL_VALUES[$index]}"
+            done
+        else
+            echo 'Keep installed packages and runtimes.'
         fi
+        echo 'Keep checkout, unrelated configuration and pre-existing packages.'
+    fi
+    for ((index=0; index<${#LINK_PLAN_TARGETS[@]}; index++)); do
+        printf '%s: %s\n' "${LINK_PLAN_ACTIONS[$index]}" "${LINK_PLAN_TARGETS[$index]}"
+    done
+}
 
-        source $(brew --prefix nvm)/nvm.sh
-
-        echo -e "${Blue}Installing Node LTS...${Off}"
-        nvm install --lts
-        nvm alias default lts/*
+main() {
+    if [[ "${1:-}" == --help || "${1:-}" == -h ]]; then
+        usage
+        return
+    fi
+    detect_platform
+    if [[ "${1:-}" == --dry-run ]]; then
+        print_setup_preview
+        return
+    fi
+    local requested=full
+    if [[ "${1:-}" == -c && $# == 2 ]]; then
+        requested="$2"
+        case "$requested" in
+            uninstall|revert_setup|configure_git|symlink_dotfiles|install_nvm|install_dependencies|install_github_cli|install_starship|install_eza|install_zsh_plugins|install_hack_nerd_font) ;;
+            install_xcode_command_line_tools|install_homebrew)
+                [[ "$PLATFORM" == macos ]] || { echo "$requested is macOS-only." >&2; return 1; } ;;
+            *) echo "Unknown command: $requested" >&2; return 1 ;;
+        esac
+    elif [[ $# != 0 ]]; then
+        usage
+        return 1
+    fi
+    collect_setup_choices "$requested" || { echo 'Setup canceled. No changes made.'; return 0; }
+    show_setup_choices "$requested"
+    local proceed=''
+    printf '\nContinue with setup? [y/N]: '
+    if ! read -r proceed || [[ ! "$proceed" =~ ^[Yy]$ ]]; then
+        echo 'Setup canceled. No changes made.'
+        return 0
+    fi
+    SETUP_PLANNED=true
+    (
+    case "$requested" in
+        full|install_*) begin_install_tracking
+            trap finish_install_tracking EXIT ;;
+    esac
+    if [[ "${1:-}" == -c ]]; then
+        [[ $# == 2 ]] || { usage; return 1; }
+        case "$2" in
+            uninstall|revert_setup) revert_setup
+                remove_tracked_packages ;;
+            configure_git|symlink_dotfiles|install_nvm|install_dependencies|install_github_cli) "$2" ;;
+            install_starship|install_eza|install_zsh_plugins|install_hack_nerd_font)
+                if [[ "$PLATFORM" == macos ]]; then
+                    "$2"
+                else
+                    case "$2" in
+                        install_starship) install_linux_starship ;;
+                        install_eza) install_linux_eza ;;
+                        install_zsh_plugins) install_linux_plugins ;;
+                        install_hack_nerd_font) install_linux_hack_nerd_font ;;
+                    esac
+                fi ;;
+            install_xcode_command_line_tools|install_homebrew)
+                [[ "$PLATFORM" == macos ]] || { echo "$2 is macOS-only." >&2; return 1; }
+                "$2" ;;
+            *) echo "Unknown command: $2" >&2; return 1 ;;
+        esac
+    elif [[ $# == 0 ]]; then
+        install_dependencies
+        configure_git
+        symlink_dotfiles
+        install_nvm
+    else
+        usage
+        return 1
+    fi
+    )
+    if [[ "$requested" == uninstall || "$requested" == revert_setup ]]; then
+        echo 'Uninstall complete. Open a new terminal.'
+    else
+        echo 'Setup complete. Open a new Zsh terminal to load the configuration.'
     fi
 }
 
-# Main script execution
-
-# Run a single command with the -c flag ./setup.sh -c [command]
-if [[ $1 = "-c" ]]; then
-    $2
-    echo -e "\n"
-    echo -e "${BackCyan}Command complete!${Off}"
-    echo -e "\n"
-
-    source $HOME/dotfiles/.zshrc
-else
-    echo -e "${BrCyan} ___   _              _                     ___         _                            ${Off}"
-    echo -e "${BrCyan}(  _\`\( )_           ( )_ _                (  _\`\\      ( )_                       ${Off}"
-    echo -e "${BrCyan}| (_(_| ,_)  _ _ _ __| ,_(_) ___    __     | (_(_)_  __| ,_)_   _ _ _               ${Off}"
-    echo -e "${BrCyan}\`\\__ \\| |  /'_\` ( '__| | | /' _ \`\/'_ \`\\   \`\\__ \\ /'__\`| | ( ) ( ( '_\`\\ ${Off}"
-    echo -e "${BrCyan}( )_) | |_( (_| | |  | |_| | ( ) ( (_) |   ( )_) (  ___| |_| (_) | (_) ) _  _  _     ${Off}"
-    echo -e "${BrCyan}\`\\____\`\\__\`\\__,_(_)  \`\\__(_(_) (_\`\\__  |   \`\\____\`\\____\`\\__\`\\___/| ,__/'(_)(_)(_)${Off}"
-    echo -e "${BrCyan}                                 ( )_) |                         | |                 ${Off}"
-    echo -e "${BrCyan}                                  \\___/'                         (_)                ${Off}"
-    echo -e "\n"
-
-    # Check if dotfiles are already in home directory if not, tell user to move them before continuing and exit script
-    if [[ $DOTFILES_DIR != $HOME/dotfiles ]]; then
-        echo -e "${Red}Dotfiles are not in home directory.${Off}"
-        echo -e "${Purple}Please run ./setup.sh -c move_dotfiles before continuing${Off}"
-        exit 1
-    else
-        echo -e "${Cyan}Dotfiles are already in home directory.${Off}"
-    fi
-
-    install_xcode_command_line_tools
-    install_homebrew
-    configure_git
-    install_hack_nerd_font
-    install_starship
-    install_eza
-    install_warp
-    install_raycast
-    symlink_dotfiles
-    install_zsh_plugins
-    install_nvm
-
-    source $HOME/dotfiles/.zshrc
-
-    echo -e "\n"
-    echo -e "${BackCyan}Setup complete!${Off}"
-    echo -e "\n"
+# Allow checks to source functions without running the installer.
+if [[ "${BASH_SOURCE[0]}" == "$0" ]]; then
+    main "$@"
 fi

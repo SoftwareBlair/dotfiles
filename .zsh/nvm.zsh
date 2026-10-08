@@ -1,6 +1,14 @@
-export NVM_DIR="$HOME/.nvm"
-[ -s "$(brew --prefix nvm)/nvm.sh" ] && \. "$(brew --prefix nvm)/nvm.sh"
-[ -s "$(brew --prefix nvm)/etc/bash_completion" ] && \. "$(brew --prefix nvm)/etc/bash_completion"
+export NVM_DIR="${NVM_DIR:-$HOME/.nvm}"
+if [[ -s "$NVM_DIR/nvm.sh" ]]; then
+  source "$NVM_DIR/nvm.sh"
+elif command -v brew >/dev/null 2>&1; then
+  _dotfiles_nvm_prefix="$(brew --prefix nvm 2>/dev/null)"
+  [[ -s "$_dotfiles_nvm_prefix/nvm.sh" ]] && source "$_dotfiles_nvm_prefix/nvm.sh"
+  unset _dotfiles_nvm_prefix
+fi
+
+# Do not register directory hooks unless NVM is installed and loaded.
+(( $+functions[nvm] )) || return 0
 
 autoload -U add-zsh-hook
 
