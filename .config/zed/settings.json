@@ -88,13 +88,11 @@
     "mcp-server-context7": {
       "enabled": false,
       "settings": {
-        "context7_api_key": "ctx7sk-671570ae-85b5-49d7-abee-cff3e74075fb",
       },
     },
     "Sanity": {
       "enabled": true,
       "headers": {
-        "Authorization": "Bearer skTGKHOYW394znMk7JeigFtP1JKlAwSobH1FAuhmRJmBUyWRAGenUNXhXtyUc14VQY4rTrbGYXoGEhQPR"
       },
       "url": "https://mcp.sanity.io"
     },

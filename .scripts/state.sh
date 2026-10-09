@@ -123,13 +123,23 @@ plan_package_removal() {
     UNINSTALL_VALUES=()
     UNINSTALL_PACKAGE_ACTIONS=()
     UNINSTALL_TREE_SNAPSHOTS=()
-    local choice kind value action index other version retained
-    printf 'Also uninstall packages added by this setup? [y/N]: '
+    local choice kind value action index other version retained changed_count=0
+    local changed=()
+    ui_section 'Packages and runtimes' 1
+    ui_ask 'Also uninstall packages added by this setup?' '[y/N] default: revert configuration only' \
+        'Include recorded packages and runtimes in the removal plan.' \
+        'Revert configuration only; keep installed packages and runtimes.'
     read -r choice || return 1
-    [[ "$choice" =~ ^[Yy]$ ]] || return 0
+    if [[ ! "$choice" =~ ^[Yy]$ ]]; then
+        ui_summary 'Packages and runtimes'
+        ui_item 'Keep' 'All installed packages and runtimes'
+        return 0
+    fi
     UNINSTALL_PACKAGES=true
     if [[ ! -f "$SETUP_STATE_FILE" ]]; then
         echo 'No recorded installations found; pre-existing packages will be kept.'
+        ui_summary 'Packages and runtimes'
+        ui_item 'Keep' 'No recorded installations to remove'
         return 0
     fi
     while IFS=$'\t' read -r kind value; do
@@ -141,6 +151,22 @@ plan_package_removal() {
         esac
     done < "$SETUP_STATE_FILE"
     for ((index=0; index<${#UNINSTALL_VALUES[@]}; index++)); do
+        kind="${UNINSTALL_KINDS[$index]}" value="${UNINSTALL_VALUES[$index]}"
+        changed+=(false)
+        case "$kind" in
+            node|tree)
+                UNINSTALL_TREE_SNAPSHOTS+=("$(tree_inventory "$kind" "$value")")
+                artifact_manifest "$kind" "$value"
+                if [[ -d "$value" ]] && { [[ ! -f "$ARTIFACT_MANIFEST" ]] ||
+                    [[ "${UNINSTALL_TREE_SNAPSHOTS[$index]}" != "$(cat "$ARTIFACT_MANIFEST")" ]]; }; then
+                    changed[$index]=true
+                    changed_count=$((changed_count + 1))
+                fi ;;
+            *) UNINSTALL_TREE_SNAPSHOTS+=("") ;;
+        esac
+    done
+    if (( changed_count > 0 )); then ui_section 'Changed installations' "$changed_count"; fi
+    for ((index=0; index<${#UNINSTALL_VALUES[@]}; index++)); do
         kind="${UNINSTALL_KINDS[$index]}" value="${UNINSTALL_VALUES[$index]}" action=remove
         case "$kind" in
             owned_file)
@@ -150,8 +176,11 @@ plan_package_removal() {
                     action=keep
                 fi ;;
             node|tree)
-                if [[ -d "$value" ]] && tree_changed "$kind" "$value"; then
-                    printf 'Additional or changed contents in %s. Keep this installation? [Y/n]: ' "$value"
+                if [[ "${changed[$index]}" == true ]]; then
+                    ui_item 'Changed installation' "$value"
+                    ui_ask 'Keep this installation?' '[Y/n] default: keep' \
+                        'Preserve this installation, including its changed or added contents.' \
+                        'Remove this installation, including its changed or added contents.'
                     read -r choice || return 1
                     [[ "$choice" =~ ^[Nn]$ ]] || action=keep
                 fi ;;
@@ -163,9 +192,17 @@ plan_package_removal() {
                 fi ;;
         esac
         UNINSTALL_PACKAGE_ACTIONS+=("$action")
+    done
+    # Preserve the inventory seen before any interactive questions. New contents
+    # arriving while another question is answered never become approved removals.
+    for ((index=0; index<${#UNINSTALL_VALUES[@]}; index++)); do
+        kind="${UNINSTALL_KINDS[$index]}" value="${UNINSTALL_VALUES[$index]}"
         case "$kind" in
-            node|tree) UNINSTALL_TREE_SNAPSHOTS+=("$(tree_inventory "$kind" "$value")") ;;
-            *) UNINSTALL_TREE_SNAPSHOTS+=("") ;;
+            node|tree)
+                if [[ "$(tree_inventory "$kind" "$value")" != "${UNINSTALL_TREE_SNAPSHOTS[$index]}" ]]; then
+                    UNINSTALL_PACKAGE_ACTIONS[$index]=keep
+                    ui_item 'Keep' "$value changed during planning"
+                fi ;;
         esac
     done
     # Keep Corepack and NVM usable when a Node version is retained.
@@ -198,6 +235,10 @@ plan_package_removal() {
                 fi
             done
         fi
+    done
+    ui_summary 'Packages and runtimes'
+    for ((index=0; index<${#UNINSTALL_VALUES[@]}; index++)); do
+        ui_item "${UNINSTALL_PACKAGE_ACTIONS[$index]}" "${UNINSTALL_VALUES[$index]}"
     done
 }
 

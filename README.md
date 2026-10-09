@@ -1,13 +1,12 @@
 # Dotfiles for macOS and Linux
 
-Terminal-focused Zsh configuration with setup for macOS, Arch, Fedora,
-and Debian. Linux derivatives are detected using `ID` and
-`ID_LIKE` from `/etc/os-release`.
+Zsh configuration and a terminal setup script for macOS, Arch, Fedora and Debian.
+Setup detects Linux derivatives through `ID` and `ID_LIKE` in `/etc/os-release`.
 
 ## Installation
 
-Clone the repository anywhere you want to keep it. An existing checkout or Git
-worktree also works; setup does not move it.
+Clone the repository where you plan to keep it. You can also use an existing
+checkout or Git worktree. Setup leaves it in place.
 
 ```bash
 git clone https://github.com/SoftwareBlair/dotfiles.git
@@ -16,79 +15,109 @@ bash .scripts/setup.sh --dry-run
 bash .scripts/setup.sh
 ```
 
-Setup needs network access and uses `sudo` for system packages. Run it as your
-normal user. Setup first collects your Git settings, configuration replacement
-choices and macOS update preferences. It shows a summary and asks whether to
-continue. Only answering yes to that final prompt starts installation and
-configuration. Declining or reaching the end of input makes no changes.
-When an administrator command runs, `sudo` pauses in the foreground for your
-password if authentication is needed. Type it in the terminal (characters are
-hidden); the command and setup continue after successful authentication. If the
-command fails or you cancel, setup stops. Completed earlier changes remain.
-Passwords are handled by `sudo` and are never read or stored by the script.
-Open a new Zsh terminal afterward.
-Setup does not change your login shell or terminal font. If needed, run
-`chsh -s "$(command -v zsh)"` and select a Nerd Font in your terminal settings.
+Run setup as your normal user. It needs network access and uses `sudo` for system
+packages. Choose your Git settings and how to handle existing shell configuration,
+then whether to update system software. On macOS, you also choose whether to
+update Homebrew tools. Each configuration section ends with a summary. Review
+the plan and confirm to start installation and configuration. No or end-of-input
+at that confirmation cancels without changes.
+
+Within configuration sections, `Step X of Y` tracks the questions or files under
+review. Each prompt explains the choices and shows the default. Shell setup has
+two steps: handling the configuration links and choosing whether to create a
+personal `.zprofile`. Review & confirm has no step counter. Applying changes shows
+progress for each task. Downloads use an animation in interactive terminals;
+plain output shows labels instead.
+
+A dry run asks the same questions and shows the same plan. The final confirmation
+ends the preview without changing packages, files or settings. To preview a
+revert, run `bash .scripts/setup.sh --dry-run -c uninstall`.
+
+Colors are enabled in interactive terminals. The UI uses the shared RGB palette
+in `.zsh/colors.zsh`:
+`#22C0CD` for section titles and steps, `#A0A5AF` for hints, and `#14D38D` for
+completion messages. Use a terminal with true-color support. Set `NO_COLOR=1`
+for plain output; redirected output and terminals with `TERM=dumb` also use plain
+text.
+Shell helpers use that palette too. Starship styles reference named colors in
+its `[palettes.dotfiles]` table.
+
+When a command needs administrator access, `sudo` asks for your password in the
+terminal. Input is hidden. Setup continues once authentication succeeds. If the
+command fails or you cancel, setup stops and keeps any changes already made.
+Only `sudo` handles your password; the script does not read or store it.
+
+After setup, open a new Zsh terminal. To change your login shell, run
+`chsh -s "$(command -v zsh)"`. Select a Nerd Font in your terminal settings.
+Setup leaves your login shell and terminal font unchanged.
+
+## Installed tools
 
 | System | Package manager | Setup behavior |
 | --- | --- | --- |
 | macOS | Homebrew | Xcode CLI tools, Go, Python 3, GitHub CLI, Starship, eza, Zsh plugins, z, Hack Nerd Font |
-| Arch | pacman | Full system update with required packages, including Docker, Go, Python 3, GitHub CLI, Starship, eza and Hack Nerd Font |
+| Arch | pacman | Required packages, including Docker, Go, Python 3, GitHub CLI, Starship, eza and Hack Nerd Font |
 | Fedora | dnf | Core tools, Docker, Go, Python 3, GitHub CLI, Zsh plugins, eza and Hack Nerd Font |
 | Debian | apt-get | Core tools, Docker, Go, Python 3, GitHub CLI, Zsh plugins, eza and Hack Nerd Font |
 
-On Linux, missing Starship is installed into `~/.local/bin` using its
-[upstream installer](https://starship.rs/guide/). The z directory-jumping plugin
-is cloned into `${XDG_DATA_HOME:-$HOME/.local/share}/dotfiles/plugins/z`.
-NVM uses its [upstream installer](https://github.com/nvm-sh/nvm#installing-and-updating),
-pinned to v0.40.8, on all systems. Existing NVM installations and default Node
-versions are reused. Setup selects the default Node version, installs the latest
+On Linux, setup installs missing Starship into `~/.local/bin` with its
+[upstream installer](https://starship.rs/guide/). It clones the z directory-jumping
+plugin into `${XDG_DATA_HOME:-$HOME/.local/share}/dotfiles/plugins/z`.
+
+On all systems, setup uses NVM's
+[upstream installer](https://github.com/nvm-sh/nvm#installing-and-updating), pinned
+to v0.40.8. It reuses existing NVM installations and default Node versions.
+Setup selects the default Node version, installs the latest
 [Corepack](https://github.com/nodejs/corepack), enables `yarn` and `pnpm` in that
 NVM version's bin directory, and downloads Yarn stable and pnpm latest as the
-default package managers. Projects can select a different version through their
-`packageManager` field. No project manifests are modified.
+defaults. Projects can select a different version through their `packageManager`
+field. Setup leaves project manifests unchanged.
 
-These tools are installed per Node version. After switching to another NVM
-version, install Corepack and enable the managers for that version too. Existing
+Corepack, Yarn and pnpm are installed per Node version. After switching to another
+NVM version, install Corepack and enable the managers for that version too. Existing
 standalone Yarn/pnpm binaries in the selected Node version may conflict with
-Corepack's installation; setup does not force-overwrite them. An older default
-Node version may need upgrading to support current Corepack and package-manager
+Corepack's installation. Setup stops rather than overwriting them. An older
+default Node version may need an upgrade to run current Corepack, Yarn and pnpm
 releases.
 
 Setup installs terminal tools and fonts. It does not install GUI applications
 or configure a Git editor.
 
-[Hack Nerd Font](https://github.com/retteghy/hack-nerd-font) uses Homebrew on macOS
-and `ttf-hack-nerd` on Arch. On Fedora and Debian, setup downloads the Hack
-archive from Nerd Fonts v3.5.1 into
-`${XDG_DATA_HOME:-$HOME/.local/share}/fonts/HackNerdFont` and refreshes the font
-cache. `fontconfig` and `unzip` support that installation. Existing Hack Nerd
-Font installations are reused. Select **Hack Nerd Font Mono** in your terminal.
+Setup asks whether to update installed system software before installing tools.
+The default is to skip the full update. Required packages and dependencies may
+still be installed or updated. On Arch, skipping the update uses existing
+repository metadata. If packages are unavailable, rerun with updates enabled.
 
-[eza's installation instructions](https://github.com/eza-community/eza/blob/main/INSTALL.md)
-use Fedora's official package. On Debian, setup prefers a native APT
-candidate. If none exists, it installs `gpg`, adds the documented
+Setup installs [Hack Nerd Font](https://github.com/retteghy/hack-nerd-font) through
+Homebrew on macOS and `ttf-hack-nerd` on Arch. On Fedora and Debian, it downloads
+the Hack archive from Nerd Fonts v3.5.1 into
+`${XDG_DATA_HOME:-$HOME/.local/share}/fonts/HackNerdFont` and refreshes the font
+cache. This requires `fontconfig` and `unzip`. Setup reuses existing Hack Nerd Font
+installations. Select Hack Nerd Font Mono in your terminal settings.
+
+Setup follows [eza's installation instructions](https://github.com/eza-community/eza/blob/main/INSTALL.md)
+and uses Fedora's official package. On Debian, it first checks for a native APT
+package. If none is available, it installs `gpg`, adds the documented
 `deb.gierens.de` repository with a dedicated signing key, refreshes APT and
-installs eza. This repository remains configured for subsequent updates.
+installs eza. The repository stays configured for future updates.
 The `l` and `grid` aliases use `ls` when eza is absent; the custom `tree` helper
 requires eza.
 
 [GitHub CLI](https://github.com/cli/cli/blob/trunk/docs/install_linux.md) is installed
 as `gh` through Homebrew on macOS and dnf on Fedora, or as `github-cli` on Arch.
-On Debian, setup adds GitHub’s signed APT repository and installs `gh`;
-the repository remains configured for updates. After setup, run `gh auth login`
+On Debian, setup adds GitHub's signed APT repository and installs `gh`.
+The repository stays configured for updates. After setup, run `gh auth login`
 to sign in to your account.
 
 Docker uses distro packages on Linux: `docker` on Arch, `moby-engine` and
 `docker-cli` on Fedora, and `docker.io` on Debian. Setup also installs
 `docker-cli` when APT offers it separately. Package versions follow the distro's
 repositories. Existing installations from Docker's own repository or Podman's
-Docker compatibility package may conflict; the package manager reports those
-conflicts without setup removing packages automatically.
+Docker compatibility package may conflict. The package manager reports conflicts;
+setup does not remove existing packages to resolve them.
 
-Docker installation is limited to Linux; macOS setup does not install Docker
-or Colima.
-On Linux with systemd, run `sudo systemctl enable --now docker`, then
+macOS setup skips Docker and Colima. On Linux with systemd, run
+`sudo systemctl enable --now docker`, then
 `sudo docker run --rm hello-world`. Linux package installation may start the
 service automatically depending on the distro. Setup does not add users to the
 Docker group or change Docker contexts.
@@ -100,10 +129,10 @@ installs `python3-venv`. Check with `go version`, `python3 --version` and
 `python3 -m venv .venv` and `source .venv/bin/activate` before installing Python
 packages.
 
-On Ubuntu, Zsh plugin packages require the Universe repository. On Fedora,
-this installer targets traditional dnf-managed systems. Immutable variants
-such as Silverblue need a separate host package installation workflow.
-Unsupported distro families stop before setup changes anything.
+On Ubuntu, Zsh plugin packages require the Universe repository. Fedora support
+covers systems managed by dnf. Immutable variants such as Silverblue need a
+separate way to install host packages. Setup stops before making changes on
+unsupported distro families.
 
 ## Configuration and backups
 
@@ -111,30 +140,69 @@ Setup links individual files:
 
 - `${ZDOTDIR:-$HOME}/.zshrc`
 - `${ZDOTDIR:-$HOME}/.zshenv`
-- `${XDG_CONFIG_HOME:-$HOME/.config}/starship.toml`
 
-For each existing file or foreign link, setup asks whether to replace it. The
-default is to keep it; declining or reaching the end of input leaves it unchanged.
-Approved replacements are moved into a sibling `<filename>.backup.XXXXXX`
-directory as `original`. Re-running setup leaves correct links alone. Skipped
-files continue to use your existing configuration, so the repo's shell features
-may not be active until you choose to install or integrate them.
-The rest of your `~/.config` directory stays in place. Keep the checkout at its
-installed location so the links continue to work.
+`.zshenv` sets `STARSHIP_CONFIG` to this checkout's `.config/starship.toml`,
+resolving the checkout through its symlink. Setup leaves any existing
+`${XDG_CONFIG_HOME:-$HOME/.config}/starship.toml` untouched. If you keep your
+existing `.zshenv`, add that environment variable yourself to use the repo prompt.
+
+The prompts show each destination and its source in this checkout. Setup also
+offers to create `${ZDOTDIR:-$HOME}/.zprofile`, a regular file with comments where
+you can add your own login-shell settings. The default is to leave it absent.
+Setup keeps existing profiles, including symlinks, unchanged.
+
+The first shell step lists both files and asks how to handle existing files
+or foreign links. The choice applies to all listed files that need replacement:
+
+1. Save a backup, then link the configuration. This is the default.
+2. Overwrite the existing configuration without a backup.
+3. Keep the existing configuration.
+
+Backups go into sibling `<filename>.backup.XXXXXX` directories as `original`.
+Missing links are created regardless of the replacement choice. Running setup
+again leaves correct links alone. Files you keep retain their current
+configuration, so the repo's shell features may need manual integration.
+
+Setup leaves the rest of `~/.config` alone. Keep the checkout in place so the
+links continue to work.
 
 If you use a custom Zsh startup directory, export `ZDOTDIR` before running setup.
 Setup installs the shell files there and leaves the home-directory startup files
 alone.
 
 Git configuration is optional. If a global configuration already exists, setup
-asks before updating its managed settings. Declining leaves it unchanged.
-Approved updates back up the existing files and preserve unrelated keys such as
-your editor and signing settings. Setup recognizes `~/.gitconfig`, the XDG Git
-configuration and `GIT_CONFIG_GLOBAL` overrides.
+lists the configuration files once, then shows your identity and common settings
+with colored values before asking whether to configure Git. Credential, URL and
+custom values are omitted from the
+preview. Declining leaves the configuration unchanged. If you approve, setup
+backs up the existing files and keeps unrelated keys. It recognizes `~/.gitconfig`, the XDG Git configuration and
+`GIT_CONFIG_GLOBAL` overrides.
+
+Git details includes an optional editor command with no default. Enter keeps the
+existing editor setting. If you enter a command, setup asks whether to append
+`--wait`, defaulting to yes; use this only with an editor that supports it.
+For `zed`, the next question offers to link the repo settings and Houston theme,
+also defaulting to yes. Existing files are backed up, correct links are kept,
+and changes wait for final confirmation. Selecting no leaves Zed configuration
+unchanged. Setup does not install Zed. Revert can restore these backups or remove
+these repo links. Add credentials through private local configuration.
+
+Rebase on pull (`pull.rebase`), commit signing (`commit.gpgsign`), tag pruning
+(`fetch.pruneTags`) and recorded conflict resolutions (`rerere.enabled`) each
+default to yes. Selecting no sets
+the corresponding option to false. Signing requires a working signing key.
+For OpenPGP signing, setup detects the GPG executable and sets `gpg.program` when
+no program is already configured. It keeps existing signing formats and programs.
+If GPG is missing, setup explains that it must be installed before signing works.
+It does not install GPG or create keys.
+
+Tag pruning takes effect when pruning is enabled through `--prune`, `fetch.prune`
+or remote settings; it can delete local tags absent from the remote. Setup leaves
+those pruning settings and Git's normal tag-fetching behavior unchanged.
 
 The shell loads plugins from Homebrew, Arch, Fedora or Debian package paths
-when present. Missing plugins do not prevent shell startup. Starship's config
-uses an absolute path, so changing directories does not change the prompt.
+when present. Zsh starts even if plugins are missing. Starship uses an absolute
+config path, so changing directories does not change the prompt.
 The clock, username, directory and prompt markers use explicit RGB colors
 for consistent shades across terminal themes.
 Use a terminal with true-color support; font rendering and terminal backgrounds
@@ -146,43 +214,49 @@ still depend on your terminal settings.
 bash .scripts/setup.sh -c uninstall
 ```
 
-Uninstall checks each repo-managed shell and Starship file for backups first.
-When a backup exists, it offers to restore the newest one. Declining removes
-that repo link, leaving the file absent. Files or links belonging to another
-configuration are kept.
+Uninstall checks the shell files and any Starship links from earlier setup
+versions managed by this repo for backups.
+It lists available backups newest first, with dates and times, and asks whether
+to restore one. If there are several, choose a backup by number. Enter selects
+the newest. Declining removes the repo link and keeps the backups. Files or links
+from another configuration stay in place.
+
+Uninstall removes an unchanged `.zprofile` created by setup. If you have edited
+it, uninstall keeps it.
 
 It then asks whether to also uninstall packages added by setup. The default is
-configuration-only. A summary and final confirmation appear before any changes.
-Package removal records newly installed explicit packages, Node versions,
-Corepack and individual tool/font files. An existing Node version is kept even
-if setup creates its default alias. NVM files have an inventory; uninstall never
-recursively removes the entire NVM directory.
+configuration-only. Review the summary and confirm before any changes start.
+Setup records the packages it explicitly installs, new Node versions, Corepack
+and individual tool/font files. Uninstall uses those records to decide what it
+can remove. It keeps an existing Node version even if setup created its default
+alias. It checks an inventory of NVM files instead of recursively removing the
+entire NVM directory.
 
 If a recorded Node version or plugin has changed files or additional packages,
-uninstall asks whether to keep it, with keeping it as the default. Choosing to
-remove it also removes those additional contents, as shown in the summary.
-Retaining a Node version preserves its Corepack installation and NVM support.
-Other user-installed Node versions are kept. Edited individual files are kept
-without another prompt. Changes detected after planning cause that installation
-to be kept.
+uninstall asks whether to keep it. The default is to keep it. If you choose
+removal, those additional contents go too, as shown in the summary. Keeping a
+Node version also keeps its Corepack installation and NVM support. Other Node
+versions you installed stay in place. Uninstall keeps edited individual files
+without asking. It also keeps installations that change after planning starts.
 
-Records are removed only when the corresponding installation is removed.
-Retained or failed removals keep their records, so uninstall can be retried.
-Legacy directory records without inventories are removed only if empty;
-legacy files are kept. Packages present before setup are kept.
-Package managers may require another confirmation for dependency consequences.
+Uninstall deletes a record only after removing its installation. If you keep an
+installation or removal fails, the record stays so you can retry. For older
+records without inventories, uninstall removes only empty directories and keeps
+files. Packages present before setup stay installed.
+
+Package managers may ask you to confirm changes to dependencies.
 Homebrew, Xcode CLI tools, automatically installed dependencies, APT repository
-keys and sources, and package caches remain. Docker data is not deleted.
+keys and sources, and package caches remain. Uninstall keeps Docker data.
 
 Installation records live under `${XDG_STATE_HOME:-$HOME/.local/state}/dotfiles`,
-keyed by checkout location. Keep the checkout and state directory in place.
-Earlier installations without a record cannot be automatically removed safely.
-Git settings are kept; to revert approved Git changes, restore the corresponding
-backup manually. Backups that you decline to restore remain available.
+with separate records for each checkout location. Keep the checkout and state
+directory in place. Uninstall cannot safely remove earlier installations that
+have no record. It keeps Git settings. To revert Git changes, restore the
+corresponding backup manually. Backups you decline to restore remain available.
 
 ## Run individual steps
 
-Run commands from any directory using the path to the script:
+From the checkout, run any of these steps separately:
 
 ```bash
 bash .scripts/setup.sh -c install_dependencies
@@ -193,8 +267,10 @@ bash .scripts/setup.sh -c install_github_cli
 ```
 
 `install_starship`, `install_eza`, `install_hack_nerd_font` and
-`install_zsh_plugins` also select the platform-specific implementation. On Linux, `install_zsh_plugins` installs any missing system Zsh plugins and z.
-Mac-only steps reject Linux execution. Use `--help` for the command list.
+`install_zsh_plugins` also use the detected platform. On Linux,
+`install_zsh_plugins` installs missing system Zsh plugins and z. macOS-only steps
+stop if run on Linux. Use `--help` for the command list. To run a step from another
+directory, use the full path to the script.
 
 ## Verification
 
@@ -202,19 +278,22 @@ Mac-only steps reject Linux execution. Use `--help` for the command list.
 bash .scripts/check-setup.sh
 ```
 
-The check exercises distro detection, mocked package-manager calls including Linux Docker, Go and Python,
-NVM/Corepack provisioning for Yarn and pnpm, existing-configuration consent,
-Git preservation and backups, final-confirmation cancellation, uninstall choices,
-package ownership tracking, reused Node versions, later user additions,
-interrupted installations and removal retries, custom Zsh startup directories, backup
-preservation, repeated linking, GitHub CLI routing and signed APT setup,
-eza repository fallback, font installation,
-XDG config paths and an actual Zsh startup
-through the installed symlink. It uses a temporary home directory and does not
-install packages or access the network. The checks isolate inherited Zsh, XDG,
-NVM and Git configuration paths, and verify that external fixture files remain
-unchanged. Bash, Zsh and ripgrep must be installed.
-These checks do not verify full installations on Fedora, Debian or macOS.
+Install Bash, Zsh and ripgrep before running the checks. They use a temporary home
+directory, mock installation commands and make no network requests.
+
+The checks cover distro detection and package routing, including Docker, Go,
+Python, GitHub CLI, eza, fonts and signed APT repositories. They also check
+NVM/Corepack setup for Yarn and pnpm, reused Node versions, package ownership
+records, interrupted installs, later user additions and removal retries.
+
+Configuration checks cover permission to replace existing files, Git backups and
+preservation, repeated linking, custom Zsh and XDG paths, optional profiles,
+backup selection, uninstall choices, dry runs and final-confirmation cancellation.
+They start an actual Zsh shell through the installed symlink and verify that
+external fixture files stay unchanged when Zsh, XDG, NVM and Git paths are
+inherited from the environment.
+
+These checks do not run full installations on Fedora, Debian or macOS.
 
 ## License
 

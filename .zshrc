@@ -10,6 +10,7 @@ if ! command -v brew >/dev/null 2>&1 && [[ "$OSTYPE" == darwin* ]]; then
     fi
 fi
 
+source "$DOTFILES_DIR/.zsh/colors.zsh"
 source "$DOTFILES_DIR/.zsh/aliases.zsh"
 source "$DOTFILES_DIR/.zsh/nvm.zsh"
 

@@ -19,6 +19,64 @@ unset GIT_CONFIG_COUNT GIT_CONFIG_PARAMETERS DOTFILES_KERNEL DOTFILES_OS_RELEASE
 mkdir -p "$HOME"
 source "$CHECK_DIR/setup.sh"
 
+# Captured prompts must remain readable and honor NO_COLOR and dumb terminals.
+(
+    [[ "$Teal" == $'\033[38;2;34;192;205m' ]]
+    [[ "$Gray" == $'\033[38;2;160;165;175m' ]]
+    [[ "$Mint" == $'\033[38;2;20;211;141m' ]]
+    zsh -f -s -- "$DOTFILES_DIR" <<'COLOR_CHECK'
+source "$1/.zsh/colors.zsh"
+[[ "$Teal" == $'\033[38;2;34;192;205m' &&
+   "$Gray" == $'\033[38;2;160;165;175m' &&
+   "$Mint" == $'\033[38;2;20;211;141m' ]]
+COLOR_CHECK
+    TERM=xterm-256color NO_COLOR=1 ui_init
+    [[ -z "$UI_ACCENT$UI_BOLD$UI_RESET" ]]
+    TERM=dumb ui_init
+    [[ -z "$UI_ACCENT$UI_BOLD$UI_RESET" ]]
+    (
+        TERM=xterm-256color ui_init
+        ui_title 'Prompt check'
+        ui_ask 'Continue?' '[y/N] default: cancel'
+        ui_item 'Keep' 'path with %s and spaces'
+        PLATFORM=macos SETUP_PLANNED=true update_starship=n
+        starship() { return 0; }
+        install_starship
+    ) > "$CHECK_TMP/prompt-output"
+    ! LC_ALL=C grep -q $'\033' "$CHECK_TMP/prompt-output"
+    rg -Fq 'path with %s and spaces' "$CHECK_TMP/prompt-output"
+    rg -Fq 'Starship is already installed.' "$CHECK_TMP/prompt-output"
+)
+
+# Keep palette definitions out of callers; terminal controls such as clearing
+# a spinner line are allowed because they do not apply color or text styling.
+(
+    for file in "$CHECK_DIR"/*.sh "$DOTFILES_DIR/.zshrc" "$DOTFILES_DIR/.zshenv" "$DOTFILES_DIR"/.zsh/*.zsh; do
+        case "$file" in */check-setup.sh|*/colors.zsh) continue ;; esac
+        if rg -n '\\(033|e|x1[bB])\[[0-9;]*m|#[[:xdigit:]]{6}' "$file"; then
+            echo "Inline color found outside the shared palette: $file" >&2
+            exit 1
+        fi
+    done
+    # Exercise the actual Starship command with multiline status and paths
+    # containing spaces, without requiring Starship itself for the offline check.
+    section=false command=false
+    while IFS= read -r line; do
+        if [[ "$line" == '[custom.git_status]' ]]; then section=true; continue; fi
+        if [[ "$section" == true && "$line" == "command = '''" ]]; then command=true; continue; fi
+        if [[ "$command" == true ]]; then
+            [[ "$line" != "'''" ]] || break
+            printf '%s\n' "$line" >> "$CHECK_TMP/git-status-command"
+        fi
+    done < "$DOTFILES_DIR/.config/starship.toml"
+    [[ -s "$CHECK_TMP/git-status-command" ]]
+    git() { printf '%s\n' '?? new file' ' M modified file' 'A  staged file'; }
+    source "$CHECK_TMP/git-status-command" > "$CHECK_TMP/git-status-colors"
+    actual="$(cat "$CHECK_TMP/git-status-colors")"
+    expected="$(printf '%b' "${Red}● ${Off}${Yellow}● ${Off}${Green}● ${Off}")"
+    [[ "$actual" == "$expected" ]]
+)
+
 # A nested run inherits external configuration paths but must never touch them.
 # The child skips this block to avoid recursively spawning more checks.
 if [[ "${DOTFILES_CHECK_ISOLATION_CHILD:-}" != 1 ]]; then
@@ -77,7 +135,7 @@ for PLATFORM in arch fedora debian; do
     : > "$CHECK_TMP/commands"
     install_dependencies
     case "$PLATFORM" in
-        arch) rg -q '^pacman -Syu --needed zsh git curl ca-certificates github-cli .* docker go python python-pip$' "$CHECK_TMP/commands" ;;
+        arch) rg -q '^pacman -S --needed zsh git curl ca-certificates github-cli .* docker go python python-pip$' "$CHECK_TMP/commands" ;;
         fedora) rg -q '^dnf install zsh git curl ca-certificates gh .* moby-engine docker-cli golang python3 python3-pip$' "$CHECK_TMP/commands" ;;
         debian) rg -q '^apt-get update$' "$CHECK_TMP/commands"
                 rg -q '^apt-get install zsh git curl .* docker.io golang-go python3 python3-pip python3-venv$' "$CHECK_TMP/commands"
@@ -123,7 +181,7 @@ done
         install_github_cli
         case "$PLATFORM" in
             macos) rg -q '^brew install gh$' "$CHECK_TMP/commands" ;;
-            arch) rg -q '^pacman -Syu --needed github-cli$' "$CHECK_TMP/commands" ;;
+            arch) rg -q '^pacman -S --needed github-cli$' "$CHECK_TMP/commands" ;;
             fedora) rg -q '^dnf install gh$' "$CHECK_TMP/commands" ;;
             debian) rg -q '^apt-get install gh$' "$CHECK_TMP/commands" ;;
         esac
@@ -175,7 +233,8 @@ FIXTURE
         rg -q '^nvm use default$' "$CHECK_TMP/node-commands"
         rg -q '^npm install --global corepack@latest$' "$CHECK_TMP/node-commands"
         rg -Fq "corepack enable --install-directory $NVM_BIN yarn pnpm" "$CHECK_TMP/node-commands"
-        rg -q '^corepack install --global yarn@stable pnpm@latest$' "$CHECK_TMP/node-commands"
+        rg -q '^corepack install --global yarn@stable$' "$CHECK_TMP/node-commands"
+        rg -q '^corepack install --global pnpm@latest$' "$CHECK_TMP/node-commands"
     done
     if rg -q '^nvm install' "$CHECK_TMP/node-commands"; then
         echo 'Reinstalled Node despite an existing default' >&2; exit 1
@@ -254,9 +313,9 @@ PLATFORM=debian
 mkdir -p "$HOME/.config"
 printf 'keep me\n' > "$HOME/.config/desktop-settings"
 printf 'original zshrc\n' > "$HOME/.zshrc"
-symlink_dotfiles <<< 'y'
+symlink_dotfiles <<< '1'
 [[ -L "$HOME/.zshrc" && -L "$HOME/.zshenv" ]]
-[[ ! -L "$HOME/.config" && -L "$HOME/.config/starship.toml" ]]
+[[ ! -L "$HOME/.config" && ! -e "$HOME/.config/starship.toml" ]]
 [[ "$(cat "$HOME/.config/desktop-settings")" == 'keep me' ]]
 backups=("$HOME"/.zshrc.backup.*/original)
 [[ ${#backups[@]} == 1 && "$(cat "${backups[0]}")" == 'original zshrc' ]]
@@ -265,7 +324,7 @@ backups=("$HOME"/.zshrc.backup.*/original)
 [[ ${#backups[@]} == 1 ]]
 export XDG_CONFIG_HOME="$HOME/custom-config"
 symlink_dotfiles
-[[ -L "$XDG_CONFIG_HOME/starship.toml" ]]
+[[ ! -e "$XDG_CONFIG_HOME/starship.toml" ]]
 unset XDG_CONFIG_HOME
 
 # Keep existing files and foreign links when replacement is declined or input ends.
@@ -284,20 +343,19 @@ unset XDG_CONFIG_HOME
     shopt -s nullglob
     backups=("$ZDOTDIR"/*.backup.* "$ZDOTDIR"/.*.backup.* "$XDG_CONFIG_HOME"/*.backup.*)
     [[ ${#backups[@]} == 0 ]]
-    # Explicitly approved replacement backs up all three targets.
+    # Approved replacement backs up shell links and keeps the existing prompt.
     symlink_dotfiles <<'APPROVALS'
-y
-y
-y
+1
+1
 APPROVALS
-    [[ -L "$ZDOTDIR/.zshrc" && -L "$ZDOTDIR/.zshenv" && -L "$XDG_CONFIG_HOME/starship.toml" ]]
+    [[ -L "$ZDOTDIR/.zshrc" && -L "$ZDOTDIR/.zshenv" && "$(cat "$XDG_CONFIG_HOME/starship.toml")" == 'existing prompt' ]]
     backups=("$ZDOTDIR"/.zshrc.backup.*/original)
     [[ "$(cat "${backups[0]}")" == 'existing zshrc' ]]
     backups=("$ZDOTDIR"/.zshenv.backup.*/original)
     [[ "$(readlink "${backups[0]}")" == "$CHECK_TMP/foreign-zshenv" ]]
     EXPECT_DOTFILES_DIR="$DOTFILES_DIR" zsh -d -i -c '
         [[ "$DOTFILES_DIR" == "$EXPECT_DOTFILES_DIR" ]] && (( $+aliases[gs] )) &&
-        [[ "$STARSHIP_CONFIG" == "$XDG_CONFIG_HOME/starship.toml" ]]'
+        [[ "$STARSHIP_CONFIG" == "$EXPECT_DOTFILES_DIR/.config/starship.toml" ]]'
 )
 
 # Declining existing Git updates leaves bytes unchanged; consent preserves other keys.
@@ -307,15 +365,17 @@ APPROVALS
     printf '[user]\n name = Existing User\n email = old@example.invalid\n[core]\n editor = vi\n' > "$GIT_CONFIG_GLOBAL"
     cp "$GIT_CONFIG_GLOBAL" "$CHECK_TMP/expected.gitconfig"
     configure_git <<'DECLINE'
-y
 n
 DECLINE
     cmp "$GIT_CONFIG_GLOBAL" "$CHECK_TMP/expected.gitconfig"
     configure_git <<'UPDATE'
 y
-y
 Updated User
 new@example.invalid
+n
+
+n
+n
 n
 UPDATE
     [[ "$(git config --global user.name)" == 'Updated User' ]]
@@ -329,7 +389,6 @@ UPDATE
     mkdir -p "$XDG_CONFIG_HOME/git"
     cp "$CHECK_TMP/expected.gitconfig" "$XDG_CONFIG_HOME/git/config"
     configure_git <<'DECLINE'
-y
 n
 DECLINE
     cmp "$XDG_CONFIG_HOME/git/config" "$CHECK_TMP/expected.gitconfig"
@@ -351,47 +410,80 @@ DECLINE
     # Approve every choice but decline the final continuation.
     main <<'CANCEL' > "$CHECK_TMP/wizard-output"
 y
-y
 Planned User
 planned@example.invalid
 n
-y
-y
-y
+
+n
+n
+n
+1
+n
+n
 n
 CANCEL
     diff -r "$CHECK_TMP/wizard-original" "$HOME"
     [[ ! -e "$CHECK_TMP/wizard-applied" ]]
-    # EOF at final confirmation must also leave all files untouched.
-    main <<'END_INPUT' > "$CHECK_TMP/wizard-output"
-y
+    # A dry run accepts the same choices, including final yes, without applying.
+    main --dry-run <<'DRY_RUN' > "$CHECK_TMP/dry-run-output"
 y
 Planned User
 planned@example.invalid
 n
+
+n
+n
+n
+1
+n
+n
 y
+DRY_RUN
+    diff -r "$CHECK_TMP/wizard-original" "$HOME"
+    [[ ! -e "$CHECK_TMP/wizard-applied" ]]
+    rg -q 'Dry run complete' "$CHECK_TMP/dry-run-output"
+    ! rg -q '^Applying changes' "$CHECK_TMP/dry-run-output"
+    rg -q 'Step 7 of 7' "$CHECK_TMP/dry-run-output"
+    ! rg -q 'Step 4 of 4|Existing Git configuration found' "$CHECK_TMP/dry-run-output"
+    rg -q 'Step 2 of 2' "$CHECK_TMP/dry-run-output"
+    main --dry-run -c install_dependencies <<< $'n\ny' > "$CHECK_TMP/dry-run-output"
+    [[ ! -e "$CHECK_TMP/wizard-applied" ]]
+    # EOF at final confirmation must also leave all files untouched.
+    main <<'END_INPUT' > "$CHECK_TMP/wizard-output"
 y
-y
+Planned User
+planned@example.invalid
+n
+
+n
+n
+n
+1
+n
+n
 END_INPUT
     diff -r "$CHECK_TMP/wizard-original" "$HOME"
     [[ ! -e "$CHECK_TMP/wizard-applied" ]]
     main <<'APPLY' > "$CHECK_TMP/wizard-output"
 y
-y
 Planned User
 planned@example.invalid
 n
-y
-y
-y
+
+n
+n
+n
+1
+n
+n
 y
 APPLY
     [[ "$(cat "$CHECK_TMP/wizard-applied")" == $'dependencies\nnode' ]]
     [[ "$(git config --global user.name)" == 'Planned User' ]]
-    [[ -L "$HOME/.zshrc" && -L "$HOME/.zshenv" && -L "$XDG_CONFIG_HOME/starship.toml" ]]
+    [[ -L "$HOME/.zshrc" && -L "$HOME/.zshenv" && "$(cat "$XDG_CONFIG_HOME/starship.toml")" == 'original prompt' ]]
     rg -q 'Continue with setup' "$CHECK_TMP/wizard-output"
     # Individual steps use the same final confirmation.
-    main -c install_dependencies <<< n > "$CHECK_TMP/wizard-output"
+    main -c install_dependencies <<< $'n\nn' > "$CHECK_TMP/wizard-output"
     [[ "$(wc -l < "$CHECK_TMP/wizard-applied")" -eq 2 ]]
 )
 
@@ -411,6 +503,10 @@ APPLY
     mkdir -p "${SETUP_STATE_FILE%/*}"
     printf 'arch\tgo\narch\talready-removed\ndirectory\t%s/tool\n' "$HOME" > "$SETUP_STATE_FILE"
     cp -a "$HOME" "$CHECK_TMP/uninstall-original"
+    # Dry-run approvals must not remove recorded packages or alter their ledger.
+    main --dry-run -c uninstall <<< $'y\ny\ny' > "$CHECK_TMP/uninstall-output"
+    diff -r "$CHECK_TMP/uninstall-original" "$HOME"
+    [[ ! -e "$CHECK_TMP/uninstall-packages" ]]
     # Restore backup and remove packages selected, final answer no: no changes.
     main -c uninstall <<< $'y\ny\nn' > "$CHECK_TMP/uninstall-output"
     diff -r "$CHECK_TMP/uninstall-original" "$HOME"
@@ -433,6 +529,55 @@ APPLY
     printf 'old environment\n' > "$HOME/.zshenv.backup.fixture/original"
     main -c uninstall <<< $'n\nn\ny' > "$CHECK_TMP/uninstall-output"
     [[ ! -L "$HOME/.zshenv" && -f "$HOME/.zshenv.backup.fixture/original" ]]
+)
+
+# Fresh Git configuration counts every detail question.
+(
+    export HOME="$CHECK_TMP/fresh-progress-home" ZDOTDIR="$CHECK_TMP/fresh-progress-home"
+    export XDG_CONFIG_HOME="$HOME/.config" GIT_CONFIG_GLOBAL="$HOME/.gitconfig"
+    mkdir -p "$HOME"
+    main --dry-run -c configure_git <<< $'y\nNew User\nnew@example.invalid\nn\n\nn\nn\nn\ny' > "$CHECK_TMP/progress-output"
+    rg -q 'Step 7 of 7' "$CHECK_TMP/progress-output"
+    ! rg -q 'Existing Git configuration found' "$CHECK_TMP/progress-output"
+    main --dry-run -c symlink_dotfiles <<< $'n\ny' > "$CHECK_TMP/progress-output"
+    rg -q 'No choices needed' "$CHECK_TMP/progress-output"
+    ! rg -q 'Replace it after' "$CHECK_TMP/progress-output"
+    [[ ! -e "$HOME/.gitconfig" && ! -e "$HOME/.zshrc" && ! -e "$HOME/.zshenv" && ! -e "$XDG_CONFIG_HOME" ]]
+)
+
+# Multiple backups are ordered by age, selectable, and never restored in dry run.
+(
+    export HOME="$CHECK_TMP/backup-choice-home" ZDOTDIR="$CHECK_TMP/backup-choice-home"
+    export XDG_CONFIG_HOME="$HOME/.config" XDG_STATE_HOME="$HOME/.local/state"
+    local_new="$HOME/.zshrc.backup.A-new/original"
+    local_old="$HOME/.zshrc.backup.Z-old/original"
+    mkdir -p "${local_new%/original}" "${local_old%/original}"
+    printf 'newer shell\n' > "$local_new"
+    printf 'older shell\n' > "$local_old"
+    touch -t 202601010000 "${local_old%/original}"
+    touch -t 202602010000 "${local_new%/original}"
+    ln -s "$DOTFILES_DIR/.zshrc" "$HOME/.zshrc"
+    detect_platform() { PLATFORM=arch; }
+    sudo() { echo 'Dry run unexpectedly used sudo' >&2; exit 1; }
+    cp -a "$HOME" "$CHECK_TMP/backup-choice-original"
+    # Invalid input is retried. The older backup remains selected in the plan.
+    main --dry-run -c uninstall <<< $'y\n999999999999999999999999\n2\nn\ny' > "$CHECK_TMP/backup-choice-output"
+    [[ "${UNINSTALL_BACKUPS[0]}" == "$local_old" ]]
+    rg -q 'Enter a listed backup number' "$CHECK_TMP/backup-choice-output"
+    rg -q '2026-02-01' "$CHECK_TMP/backup-choice-output"
+    rg -q '2026-01-01' "$CHECK_TMP/backup-choice-output"
+    diff -r "$CHECK_TMP/backup-choice-original" "$HOME"
+    # Enter selects the newest backup; EOF at selection cancels safely.
+    main --dry-run -c uninstall <<< $'y\n\nn\ny' > "$CHECK_TMP/backup-choice-output"
+    [[ "${UNINSTALL_BACKUPS[0]}" == "$local_new" ]]
+    main --dry-run -c uninstall <<< y > "$CHECK_TMP/backup-choice-output"
+    diff -r "$CHECK_TMP/backup-choice-original" "$HOME"
+    # A normal run also waits for final approval before restoring the choice.
+    main -c uninstall <<< $'y\n2\nn\nn' > "$CHECK_TMP/backup-choice-output"
+    diff -r "$CHECK_TMP/backup-choice-original" "$HOME"
+    main -c uninstall <<< $'y\n2\nn\ny' > "$CHECK_TMP/backup-choice-output"
+    [[ "$(cat "$HOME/.zshrc")" == 'older shell' ]]
+    [[ -f "$local_new" && ! -e "$local_old" ]]
 )
 
 # A privileged step waits for sudo to finish and propagates failures.
@@ -582,10 +727,256 @@ OWNERSHIP_NVM
     remove_tracked_packages
 )
 
+# Updates require an explicit choice and route to the selected platform.
+(
+    run_with_sudo() { printf '%s\n' "$*" >> "$CHECK_TMP/update-commands"; }
+    SYSTEM_UPDATE=false
+    apply_system_update
+    [[ ! -e "$CHECK_TMP/update-commands" ]]
+    SYSTEM_UPDATE=true
+    for PLATFORM in arch fedora debian macos; do apply_system_update; done
+    printf '%s\n' 'pacman -Syu' 'dnf upgrade --refresh' 'apt-get update' \
+        'apt-get upgrade' 'softwareupdate -ia --verbose' > "$CHECK_TMP/expected-updates"
+    cmp "$CHECK_TMP/expected-updates" "$CHECK_TMP/update-commands"
+    install_arch_packages git
+    [[ "$(tail -1 "$CHECK_TMP/update-commands")" == 'pacman -S --needed git' ]]
+    detect_platform() { PLATFORM=arch; }
+    main --dry-run -c install_dependencies <<< $'y\ny' > "$CHECK_TMP/update-dry-output"
+    [[ "$(wc -l < "$CHECK_TMP/update-commands")" -eq 6 ]]
+    rg -q 'Run system update before installation' "$CHECK_TMP/update-dry-output"
+)
+
+# Rebase defaults to true; selecting no explicitly disables existing rebase.
+(
+    export GIT_CONFIG_GLOBAL="$CHECK_TMP/pull.gitconfig"
+    git config --global pull.rebase true
+    plan_git_configuration <<< $'y\nExample User\nuser@example.com\nn\n\nn\nn\nn' > "$CHECK_TMP/pull-summary"
+    rg -q 'Use merge-based pulls' "$CHECK_TMP/pull-summary"
+    ! rg -q 'Rebase on pull.*n' "$CHECK_TMP/pull-summary"
+    SETUP_PLANNED=true
+    configure_git
+    [[ "$(git config --global pull.rebase)" == false ]]
+    plan_git_configuration <<< $'y\nExample User\nuser@example.com\n\n\nn\nn\nn' > "$CHECK_TMP/pull-summary"
+    [[ "$GIT_PLAN_REBASE" == true ]]
+    configure_git
+    [[ "$(git config --global pull.rebase)" == true ]]
+)
+
+# Git options are reviewed before mutation; default-yes answers, editor wait,
+# GPG detection and existing signing formats use the real Git config writer.
+(
+    export HOME="$CHECK_TMP/git-options-home" ZDOTDIR="$CHECK_TMP/git-options-home"
+    export GIT_CONFIG_GLOBAL="$HOME/.gitconfig" XDG_CONFIG_HOME="$HOME/.config"
+    mkdir -p "$HOME"
+    detect_platform() { PLATFORM=arch; }
+    type() {
+        if [[ "$*" == '-P gpg' ]]; then printf '%s\n' "$CHECK_TMP/bin/gpg";
+        else builtin type "$@"; fi
+    }
+    git config --global core.editor vi
+    cp "$GIT_CONFIG_GLOBAL" "$CHECK_TMP/git-options-original"
+    choices=$'y\nSigning User\nsigning@example.invalid\nn\nzed\n\n\n\n\n\ny'
+    main --dry-run -c configure_git <<< "$choices" > "$CHECK_TMP/git-options-output"
+    cmp "$GIT_CONFIG_GLOBAL" "$CHECK_TMP/git-options-original"
+    rg -q 'Step 9 of 9' "$CHECK_TMP/git-options-output"
+    [[ "$GIT_PLAN_EDITOR" == 'zed --wait' && "$GIT_PLAN_SIGN" == true &&
+       "$GIT_PLAN_PRUNE_TAGS" == true && "$GIT_PLAN_RERERE" == true ]]
+    main -c configure_git <<< "$choices" > "$CHECK_TMP/git-options-output"
+    [[ "$(git config --global core.editor)" == 'zed --wait' ]]
+    [[ "$(git config --global commit.gpgsign)" == true ]]
+    [[ "$(git config --global fetch.pruneTags)" == true ]]
+    [[ "$(git config --global rerere.enabled)" == true ]]
+    [[ "$(git config --global gpg.program)" == "$CHECK_TMP/bin/gpg" ]]
+    ! git config --global --get pull.tags
+    ! git config --global --get fetch.prune
+    git config --global gpg.program /existing/gpg
+    plan_git_configuration <<< $'y\nSigning User\nsigning@example.invalid\nn\n\n\n\n' > "$CHECK_TMP/git-options-output"
+    [[ -z "$GIT_PLAN_EDITOR" && -z "$GIT_PLAN_GPG_PROGRAM" ]]
+    git config --global --unset gpg.program
+    git config --global gpg.format ssh
+    plan_git_configuration <<< $'y\nSigning User\nsigning@example.invalid\nn\n\n\n\n' > "$CHECK_TMP/git-options-output"
+    [[ -z "$GIT_PLAN_GPG_PROGRAM" ]]
+    git config --global --unset gpg.format
+    type() { return 1; }
+    plan_git_configuration <<< $'y\nSigning User\nsigning@example.invalid\nn\n\ninvalid\n\n\n' > "$CHECK_TMP/git-options-output"
+    rg -q 'Enter y or n' "$CHECK_TMP/git-options-output"
+    rg -q 'GPG was not found' "$CHECK_TMP/git-options-output"
+    [[ -z "$GIT_PLAN_GPG_PROGRAM" && "$GIT_PLAN_SIGN" == true ]]
+)
+
+# Zed configuration is optional, follows --wait, and uses the same confirmation
+# and backup/restore behavior as shell links without replacing other themes.
+(
+    export HOME="$CHECK_TMP/zed-home" ZDOTDIR="$CHECK_TMP/zed-home"
+    export XDG_CONFIG_HOME="$HOME/config" XDG_STATE_HOME="$HOME/state"
+    export GIT_CONFIG_GLOBAL="$HOME/.gitconfig"
+    mkdir -p "$XDG_CONFIG_HOME/zed/themes"
+    printf 'old settings\n' > "$XDG_CONFIG_HOME/zed/settings.json"
+    printf 'old Houston\n' > "$XDG_CONFIG_HOME/zed/themes/houston.json"
+    printf 'other theme\n' > "$XDG_CONFIG_HOME/zed/themes/other.json"
+    detect_platform() { PLATFORM=arch; }
+    choices=$'y\nZed User\nzed@example.invalid\n\n/usr/bin/zed\n\n\nn\nn\nn\ny'
+    cp -a "$HOME" "$CHECK_TMP/zed-original"
+    main --dry-run -c configure_git <<< "$choices" > "$CHECK_TMP/zed-output"
+    diff -r "$CHECK_TMP/zed-original" "$HOME"
+    [[ "$ZED_PLAN_ENABLED" == true && "$GIT_PLAN_EDITOR" == '/usr/bin/zed --wait' ]]
+    rg -q 'Step 9 of 9' "$CHECK_TMP/zed-output"
+    main -c configure_git <<< "${choices%y}n" > "$CHECK_TMP/zed-output"
+    diff -r "$CHECK_TMP/zed-original" "$HOME"
+    main -c configure_git <<< "$choices" > "$CHECK_TMP/zed-output"
+    [[ "$(readlink "$XDG_CONFIG_HOME/zed/settings.json")" == "$DOTFILES_DIR/.config/zed/settings.json" ]]
+    [[ "$(readlink "$XDG_CONFIG_HOME/zed/themes/houston.json")" == "$DOTFILES_DIR/.config/zed/themes/houston.json" ]]
+    [[ "$(cat "$XDG_CONFIG_HOME/zed/themes/other.json")" == 'other theme' ]]
+    main -c configure_git <<< "$choices" > "$CHECK_TMP/zed-output"
+    backups=("$XDG_CONFIG_HOME/zed"/settings.json.backup.*/original)
+    [[ ${#backups[@]} == 1 && "$(cat "${backups[0]}")" == 'old settings' ]]
+    main -c uninstall <<< $'y\ny\nn\ny' > "$CHECK_TMP/zed-output"
+    [[ "$(cat "$XDG_CONFIG_HOME/zed/settings.json")" == 'old settings' ]]
+    [[ "$(cat "$XDG_CONFIG_HOME/zed/themes/houston.json")" == 'old Houston' ]]
+    main -c configure_git <<< $'y\nZed User\nzed@example.invalid\n\nzed\nn\nn\nn\nn\nn\ny' > "$CHECK_TMP/zed-output"
+    [[ "$ZED_PLAN_ENABLED" == false && "$GIT_PLAN_EDITOR" == zed ]]
+    [[ "$(cat "$XDG_CONFIG_HOME/zed/settings.json")" == 'old settings' ]]
+    main --dry-run -c configure_git <<< $'y\nOther User\nother@example.invalid\n\nvim\nn\nn\nn\nn\ny' > "$CHECK_TMP/zed-output"
+    ! rg -q 'Link the repo Zed settings' "$CHECK_TMP/zed-output"
+)
+
+# A personal profile is a regular owned file; dry runs and edited files are safe.
+(
+    export HOME="$CHECK_TMP/profile-home" ZDOTDIR="$CHECK_TMP/profile-home/zsh"
+    export XDG_CONFIG_HOME="$HOME/.config" XDG_STATE_HOME="$HOME/.state"
+    mkdir -p "$HOME"
+    detect_platform() { PLATFORM=arch; }
+    main --dry-run -c symlink_dotfiles <<< $'y\ny' > "$CHECK_TMP/profile-output"
+    [[ ! -e "$ZDOTDIR" && ! -e "$XDG_STATE_HOME" ]]
+    main -c symlink_dotfiles <<< $'y\ny' > "$CHECK_TMP/profile-output"
+    [[ -f "$ZDOTDIR/.zprofile" && ! -L "$ZDOTDIR/.zprofile" ]]
+    setup_state_file
+    rg -Fq "$(printf 'owned_file\t%s' "$ZDOTDIR/.zprofile")" "$SETUP_STATE_FILE"
+    main -c uninstall <<< $'n\ny' > "$CHECK_TMP/profile-output"
+    [[ ! -e "$ZDOTDIR/.zprofile" ]]
+    main -c symlink_dotfiles <<< $'y\ny' > "$CHECK_TMP/profile-output"
+    printf '# my settings\n' >> "$ZDOTDIR/.zprofile"
+    main -c uninstall <<< $'n\ny' > "$CHECK_TMP/profile-output"
+    rg -q '# my settings' "$ZDOTDIR/.zprofile"
+    PROFILE_TARGET="$HOME/foreign-profile"
+    ln -s "$ZDOTDIR/.zprofile" "$PROFILE_TARGET"
+    plan_zprofile < /dev/null
+    [[ "$PROFILE_PLAN" == keep && -L "$PROFILE_TARGET" ]]
+    PROFILE_TARGET="$HOME/racing-profile" PROFILE_PLAN=create
+    printf 'user data\n' > "$PROFILE_TARGET"
+    if create_zprofile; then echo 'Unexpected overwrite of new profile' >&2; exit 1; fi
+    [[ "$(cat "$PROFILE_TARGET")" == 'user data' ]]
+)
+
+# Contents added while an earlier installation question is answered are kept.
+(
+    export XDG_STATE_HOME="$CHECK_TMP/planning-race-state"
+    PLATFORM=arch
+    begin_install_tracking
+    first="$CHECK_TMP/race-first" second="$CHECK_TMP/race-second"
+    mkdir -p "$first" "$second"
+    printf 'original\n' > "$first/file"
+    printf 'original\n' > "$second/file"
+    track_tree tree "$first"
+    track_tree tree "$second"
+    printf 'changed\n' > "$first/file"
+    question_count=0
+    read() {
+        if [[ "$*" == '-r choice' ]]; then
+            question_count=$((question_count + 1))
+            if [[ "$question_count" -eq 2 ]]; then printf 'late data\n' > "$second/late"; fi
+        fi
+        builtin read "$@"
+    }
+    plan_package_removal <<< $'y\ny'
+    [[ "${UNINSTALL_PACKAGE_ACTIONS[1]}" == keep ]]
+    remove_tracked_packages
+    [[ -f "$second/late" ]]
+)
+
+# Shell setup groups links into one choice, then the profile. All three policies
+# defer mutations until confirmation, and invalid choices are retried.
+(
+    export HOME="$CHECK_TMP/link-policy-home" ZDOTDIR="$CHECK_TMP/link-policy-home/zsh"
+    export XDG_CONFIG_HOME="$HOME/.config" XDG_STATE_HOME="$HOME/.state"
+    detect_platform() { PLATFORM=arch; }
+    for policy in 1 2 3; do
+        mkdir -p "$ZDOTDIR" "$XDG_CONFIG_HOME"
+        for target in "$ZDOTDIR/.zshrc" "$ZDOTDIR/.zshenv" "$XDG_CONFIG_HOME/starship.toml"; do
+            rm -f "$target"
+            printf 'original\n' > "$target"
+        done
+        main --dry-run -c symlink_dotfiles <<< "$policy"$'\nn\ny' > "$CHECK_TMP/policy-output"
+        [[ "$(cat "$ZDOTDIR/.zshrc")" == original ]]
+        rg -q 'Step 2 of 2' "$CHECK_TMP/policy-output"
+        ! rg -q 'Step 3 of' "$CHECK_TMP/policy-output"
+        main -c symlink_dotfiles <<< "$policy"$'\nn\ny' > "$CHECK_TMP/policy-output"
+        case "$policy" in
+            1)
+                [[ -L "$ZDOTDIR/.zshrc" && -L "$ZDOTDIR/.zshenv" && "$(cat "$XDG_CONFIG_HOME/starship.toml")" == original ]]
+                backups=("$ZDOTDIR"/.zshrc.backup.*/original)
+                [[ ${#backups[@]} == 1 && "$(cat "${backups[0]}")" == original ]] ;;
+            2)
+                [[ -L "$ZDOTDIR/.zshrc" && -L "$ZDOTDIR/.zshenv" && "$(cat "$XDG_CONFIG_HOME/starship.toml")" == original ]]
+                backups=("$ZDOTDIR"/.zshrc.backup.*/original)
+                [[ ${#backups[@]} == 1 ]]
+                rg -q 'Overwrite without backup' "$CHECK_TMP/policy-output" ;;
+            3) [[ "$(cat "$ZDOTDIR/.zshrc")" == original && "$(cat "$ZDOTDIR/.zshenv")" == original ]] ;;
+        esac
+        [[ ! -e "$ZDOTDIR/.zprofile" ]]
+    done
+    # Empty input selects backup; an invalid selection is not applied.
+    collect_setup_choices symlink_dotfiles <<< $'invalid\n\nn' > "$CHECK_TMP/policy-output"
+    [[ "${LINK_PLAN_ACTIONS[0]}" == replace ]]
+    rg -q 'Enter 1, 2 or 3' "$CHECK_TMP/policy-output"
+    collect_setup_choices symlink_dotfiles </dev/null && exit 1
+    [[ "$(cat "$ZDOTDIR/.zshrc")" == original ]]
+)
+
+# Existing Git values appear before consent, with config paths listed once;
+# secret-bearing
+# keys remain absent, including values loaded through an include.
+(
+    export GIT_CONFIG_GLOBAL="$CHECK_TMP/preview.gitconfig"
+    printf '[user]\n name = Included User\n email = included@example.invalid\n' > "$CHECK_TMP/included.gitconfig"
+    git config --global include.path "$CHECK_TMP/included.gitconfig"
+    git config --global pull.rebase true
+    git config --global http.extraHeader 'Authorization: fixture-secret'
+    git config --global credential.helper 'fixture-helper-secret'
+    plan_git_configuration <<< n > "$CHECK_TMP/git-preview"
+    rg -q 'Included User' "$CHECK_TMP/git-preview"
+    rg -q 'included@example.invalid' "$CHECK_TMP/git-preview"
+    [[ "$(rg -Fc "$GIT_CONFIG_GLOBAL" "$CHECK_TMP/git-preview")" -eq 1 ]]
+    ! rg -q 'file:' "$CHECK_TMP/git-preview"
+    ! rg -q 'fixture-secret|fixture-helper-secret' "$CHECK_TMP/git-preview"
+    preview="$(cat "$CHECK_TMP/git-preview")"
+    [[ "${preview%%Configure Git identity*}" == *'Included User'* ]]
+    ! LC_ALL=C grep -q $'\033' "$CHECK_TMP/git-preview"
+)
+
+# Review and confirmation share a section without counters; update planning
+# follows configuration. Download wrappers preserve failures and plain logs.
+(
+    export HOME="$CHECK_TMP/order-home" ZDOTDIR="$CHECK_TMP/order-home"
+    export XDG_CONFIG_HOME="$HOME/.config" GIT_CONFIG_GLOBAL="$HOME/.gitconfig"
+    detect_platform() { PLATFORM=arch; }
+    mkdir -p "$HOME"
+    main --dry-run <<< $'n\nn\nn\ny' > "$CHECK_TMP/order-output"
+    output="$(cat "$CHECK_TMP/order-output")"
+    [[ "$output" == *'Shell configuration'*'System update'*'Review & confirm'* ]]
+    review="${output#*Review & confirm}"
+    [[ "$review" != *'Step '* && "$review" != *'Final confirmation'* && "$output" != *'3 / 3'* ]]
+    fail_download() { printf 'download diagnostic\n'; return 17; }
+    if ui_download 'Fixture' fail_download > "$CHECK_TMP/download-output"; then exit 1
+    else [[ "$?" -eq 17 ]]; fi
+    rg -q 'download diagnostic' "$CHECK_TMP/download-output"
+    ! LC_ALL=C grep -q $'\033' "$CHECK_TMP/download-output"
+)
+
 # Run Zsh from another working directory through the installed symlink.
 cd "$CHECK_TMP"
 EXPECT_DOTFILES_DIR="$DOTFILES_DIR" ZDOTDIR="$HOME" zsh -d -i -c '[[ "$DOTFILES_DIR" == "$EXPECT_DOTFILES_DIR" ]] &&
-    [[ "$STARSHIP_CONFIG" == "$HOME/.config/starship.toml" ]] &&
+    [[ "$STARSHIP_CONFIG" == "$EXPECT_DOTFILES_DIR/.config/starship.toml" ]] &&
     (( $+aliases[l] )) && (( ! $+functions[load-nvmrc] ))' > "$CHECK_TMP/zsh-output" 2>&1 || {
     cat "$CHECK_TMP/zsh-output"; exit 1;
 }

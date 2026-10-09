@@ -1,7 +1,7 @@
 #!/bin/bash
 
 export DOTFILES_DIR="$( cd "$( dirname "${BASH_SOURCE[0]}" )/.." >/dev/null 2>&1 && pwd )"
-source "$DOTFILES_DIR/.zsh/colors.zsh"
+source "$DOTFILES_DIR/.scripts/ui.sh"
 
 # Foreground sudo owns authentication and resumes the command after success.
 run_with_sudo() {
@@ -57,10 +57,11 @@ remove_git_origin_remote() {
 }
 
 symlink_dotfile() {
-    local relative="$1" target="${2:-$HOME/$1}" backup replace=''
+    local relative="$1" target="${2:-$HOME/$1}" backup action=replace
     local source="$DOTFILES_DIR/$relative"
     if [[ "${SETUP_PLANNED:-false}" == true ]]; then
-        local index action=''
+        local index
+        action=''
         for ((index=0; index<${#LINK_PLAN_TARGETS[@]}; index++)); do
             if [[ "${LINK_PLAN_TARGETS[$index]}" == "$target" ]]; then
                 action="${LINK_PLAN_ACTIONS[$index]}"
@@ -84,15 +85,28 @@ symlink_dotfile() {
     mkdir -p "$(dirname "$target")"
     if [[ -e "$target" || -L "$target" ]]; then
         if [[ "${SETUP_PLANNED:-false}" != true ]]; then
-            printf 'Existing configuration: %s\nReplace it with the repo configuration after backing it up? [y/N]: ' "$target"
-            if ! read -r replace || [[ ! "$replace" =~ ^[Yy]$ ]]; then
+            ui_item 'Existing configuration' "$target"
+            if ! ui_link_choice; then
                 printf 'Kept existing configuration: %s\n' "$target"
                 return
             fi
+            action="$LINK_CHOICE"
         fi
-        backup="$(mktemp -d "${target}.backup.XXXXXX")"
-        mv "$target" "$backup/original"
-        printf 'Backup: %s/original\n' "$backup"
+        case "$action" in
+            keep) printf 'Kept existing configuration: %s\n' "$target"; return ;;
+            overwrite)
+                if [[ -d "$target" && ! -L "$target" ]]; then
+                    echo "Cannot overwrite a directory as a configuration file: $target" >&2
+                    return 1
+                fi
+                rm -f "$target"
+                printf 'Overwritten without backup: %s\n' "$target" ;;
+            replace)
+                backup="$(mktemp -d "${target}.backup.XXXXXX")"
+                mv "$target" "$backup/original"
+                printf 'Backup: %s/original\n' "$backup" ;;
+            *) echo "Unknown link action: $action" >&2; return 1 ;;
+        esac
     fi
     ln -s "$source" "$target"
 }
@@ -105,21 +119,35 @@ unlink_dotfile() {
 }
 
 # Uninstall only configuration owned by this checkout. Package removal is separate.
+configuration_owned() {
+    local target="$1" source="$2"
+    if [[ -n "$source" ]]; then
+        [[ -L "$target" && "$(readlink "$target")" == "$source" ]]
+    else
+        artifact_manifest owned_file "$target"
+        [[ -f "$target" && ! -L "$target" && -f "$ARTIFACT_MANIFEST" ]] &&
+            [[ "$(cksum < "$target")" == "$(cat "$ARTIFACT_MANIFEST")" ]]
+    fi
+}
+
 plan_uninstall() {
-    UNINSTALL_TARGETS=("${ZDOTDIR:-$HOME}/.zshrc" "${ZDOTDIR:-$HOME}/.zshenv" "${XDG_CONFIG_HOME:-$HOME/.config}/starship.toml")
-    UNINSTALL_SOURCES=("$DOTFILES_DIR/.zshrc" "$DOTFILES_DIR/.zshenv" "$DOTFILES_DIR/.config/starship.toml")
+    setup_state_file
+    UNINSTALL_TARGETS=("${ZDOTDIR:-$HOME}/.zshrc" "${ZDOTDIR:-$HOME}/.zshenv" "${XDG_CONFIG_HOME:-$HOME/.config}/starship.toml" "${ZDOTDIR:-$HOME}/.zprofile" "${XDG_CONFIG_HOME:-$HOME/.config}/zed/settings.json" "${XDG_CONFIG_HOME:-$HOME/.config}/zed/themes/houston.json")
+    UNINSTALL_SOURCES=("$DOTFILES_DIR/.zshrc" "$DOTFILES_DIR/.zshenv" "$DOTFILES_DIR/.config/starship.toml" "" "$DOTFILES_DIR/.config/zed/settings.json" "$DOTFILES_DIR/.config/zed/themes/houston.json")
     UNINSTALL_ACTIONS=()
     UNINSTALL_BACKUPS=()
-    local index target backup latest latest_time timestamp choice
-    for index in 0 1 2; do
+    local index target backup timestamp choice slot previous swap selected backup_date label
+    local backups=() backup_times=()
+    for ((index=0; index<${#UNINSTALL_TARGETS[@]}; index++)); do
         target="${UNINSTALL_TARGETS[$index]}"
-        latest=''
-        latest_time=-1
+        ui_step "$((index + 1))" "${#UNINSTALL_TARGETS[@]}" "Review $target"
+        backups=()
+        backup_times=()
         # Never replace configuration belonging to another setup.
-        if [[ ( -e "$target" || -L "$target" ) &&
-            ! ( -L "$target" && "$(readlink "$target")" == "${UNINSTALL_SOURCES[$index]}" ) ]]; then
+        if [[ ( -e "$target" || -L "$target" ) ]] && ! configuration_owned "$target" "${UNINSTALL_SOURCES[$index]}"; then
             UNINSTALL_ACTIONS+=(keep)
             UNINSTALL_BACKUPS+=("")
+            ui_item 'Keep' 'Existing or edited personal configuration; no replacement or removal.'
             continue
         fi
         for backup in "$target".backup.*/original; do
@@ -129,32 +157,78 @@ plan_uninstall() {
             else
                 timestamp="$(stat -c %Y "${backup%/original}")"
             fi
-            if (( timestamp > latest_time )); then
-                latest="$backup"
-                latest_time="$timestamp"
-            fi
+            backups+=("$backup")
+            backup_times+=("$timestamp")
+            # Sort newest first without serializing paths or requiring GNU sort.
+            slot=$((${#backups[@]} - 1))
+            while (( slot > 0 )); do
+                previous=$((slot - 1))
+                (( backup_times[slot] > backup_times[previous] )) || break
+                swap="${backups[$previous]}"
+                backups[$previous]="${backups[$slot]}"
+                backups[$slot]="$swap"
+                swap="${backup_times[$previous]}"
+                backup_times[$previous]="${backup_times[$slot]}"
+                backup_times[$slot]="$swap"
+                slot=$previous
+            done
         done
-        if [[ -n "$latest" ]]; then
-            printf 'Backup available for %s: %s\nRestore this backup? [y/N]: ' "$target" "$latest"
+        if (( ${#backups[@]} > 0 )); then
+            ui_item 'Configuration' "$target"
+            for ((slot=0; slot<${#backups[@]}; slot++)); do
+                if [[ "$PLATFORM" == macos ]]; then
+                    backup_date="$(date -r "${backup_times[$slot]}" '+%Y-%m-%d %H:%M:%S %Z')"
+                else
+                    backup_date="$(date -d "@${backup_times[$slot]}" '+%Y-%m-%d %H:%M:%S %Z')"
+                fi
+                label="$((slot + 1))  $backup_date"
+                if (( slot == 0 )); then label="$label (newest)"; fi
+                ui_item "$label" "${backups[$slot]}"
+            done
+            ui_ask 'Restore a backup?' '[y/N] default: keep backups, remove repo link' \
+                'Restore a backup in place of the repo configuration; choose one if several exist.' \
+                'Remove only this repo link and keep all backups.'
             read -r choice || return 1
             if [[ "$choice" =~ ^[Yy]$ ]]; then
+                selected=0
+                if (( ${#backups[@]} > 1 )); then
+                    while :; do
+                        ui_ask 'Which backup should be restored?' '[number] default: 1 (newest)'
+                        read -r choice || return 1
+                        choice="${choice:-1}"
+                        selected=''
+                        for ((slot=0; slot<${#backups[@]}; slot++)); do
+                            if [[ "$choice" == "$((slot + 1))" ]]; then selected=$slot; break; fi
+                        done
+                        [[ -z "$selected" ]] || break
+                        printf '  Enter a listed backup number from 1 to %s.\n' "${#backups[@]}"
+                    done
+                fi
                 UNINSTALL_ACTIONS+=(restore)
-                UNINSTALL_BACKUPS+=("$latest")
+                UNINSTALL_BACKUPS+=("${backups[$selected]}")
                 continue
             fi
         fi
         UNINSTALL_ACTIONS+=(remove)
         UNINSTALL_BACKUPS+=("")
+        if (( ${#backups[@]} == 0 )); then
+            ui_item 'Remove' 'No backup available; remove repo configuration if present. Edited personal files are kept.'
+        fi
+    done
+    ui_summary 'Configuration and backups'
+    for ((index=0; index<${#UNINSTALL_TARGETS[@]}; index++)); do
+        ui_item "${UNINSTALL_ACTIONS[$index]}" "${UNINSTALL_TARGETS[$index]}"
+        if [[ "${UNINSTALL_ACTIONS[$index]}" == restore ]]; then ui_item 'From backup' "${UNINSTALL_BACKUPS[$index]}"; fi
     done
 }
 
 revert_setup() {
     local index target backup
-    for index in 0 1 2; do
+    for ((index=0; index<${#UNINSTALL_TARGETS[@]}; index++)); do
         target="${UNINSTALL_TARGETS[$index]}"
         [[ "${UNINSTALL_ACTIONS[$index]}" != keep ]] || { printf 'Kept existing configuration: %s\n' "$target"; continue; }
         if [[ -e "$target" || -L "$target" ]]; then
-            [[ -L "$target" && "$(readlink "$target")" == "${UNINSTALL_SOURCES[$index]}" ]] || {
+            configuration_owned "$target" "${UNINSTALL_SOURCES[$index]}" || {
                 echo "Configuration changed after planning; rerun uninstall: $target" >&2
                 return 1
             }
@@ -164,6 +238,7 @@ revert_setup() {
             [[ -e "$backup" || -L "$backup" ]] || { echo "Backup disappeared: $backup" >&2; return 1; }
         fi
         [[ ! -L "$target" ]] || unlink "$target"
+        if [[ -z "${UNINSTALL_SOURCES[$index]}" && -f "$target" ]]; then rm -- "$target"; fi
         if [[ "${UNINSTALL_ACTIONS[$index]}" == restore ]]; then
             mkdir -p "$(dirname "$target")"
             mv "$backup" "$target"
@@ -171,5 +246,6 @@ revert_setup() {
         else
             printf 'Removed repo configuration: %s\n' "$target"
         fi
+        if [[ -z "${UNINSTALL_SOURCES[$index]}" ]]; then forget_install owned_file "$target"; fi
     done
 }

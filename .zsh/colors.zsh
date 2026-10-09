@@ -1,52 +1,72 @@
 # Reset
 export Off='\033[0m'               # Text Reset
 
-# Regular Colors
-export Black='\033[0;30m'          # Black
-export Red='\033[0;31m'            # Red
-export Green='\033[0;32m'          # Green
-export Yellow='\033[0;33m'         # Yellow
-export Blue='\033[0;34m'           # Blue
-export Purple='\033[0;35m'         # Purple
-export Cyan='\033[0;36m'           # Cyan
-export White='\033[0;37m'          # White
+# RGB palette shared by Bash setup prompts and Zsh helpers.
+color_rgb() {
+    local hex="${1#\#}" channel="${2:-38}"
+    printf '\033[%s;2;%d;%d;%dm' "$channel" "$((16#${hex:0:2}))" "$((16#${hex:2:2}))" "$((16#${hex:4:2}))"
+}
 
-# Bright Colors
-export BrBlack='\033[0;90m'        # Bright Black
-export BrRed='\033[0;91m'          # Bright Red
-export BrGreen='\033[0;92m'        # Bright Green
-export BrYellow='\033[0;93m'       # Bright Yellow
-export BrBlue='\033[0;94m'         # Bright Blue
-export BrMagenta='\033[0;95m'      # Bright Magenta
-export BrCyan='\033[0;96m'         # Bright Cyan
-export BrWhite='\033[0;97m'        # Bright White
+export Bold='\033[1m'
+export Underline='\033[4m'
+export Teal="$(color_rgb '#22C0CD')"
+export Gray="$(color_rgb '#A0A5AF')"
+export Mint="$(color_rgb '#14D38D')"
+
+# Regular colors, matching the bundled Houston terminal palette.
+BlackHex='#17191E'
+export Black="$(color_rgb "$BlackHex")"
+RedHex='#DC3657'
+export Red="$(color_rgb "$RedHex")"
+GreenHex='#23D18B'
+export Green="$(color_rgb "$GreenHex")"
+YellowHex='#FFC368'
+export Yellow="$(color_rgb "$YellowHex")"
+BlueHex='#2B7ECA'
+export Blue="$(color_rgb "$BlueHex")"
+PurpleHex='#AD5DCA'
+export Purple="$(color_rgb "$PurpleHex")"
+CyanHex='#24C0CF'
+export Cyan="$(color_rgb "$CyanHex")"
+WhiteHex='#EEF0F9'
+export White="$(color_rgb "$WhiteHex")"
+
+# Bright colors
+export BrBlack="$(color_rgb '#545864')"
+export BrRed="$(color_rgb '#F4587E')"
+export BrGreen="$(color_rgb '#4BF3C8')"
+export BrYellow="$(color_rgb '#FFD493')"
+export BrBlue="$(color_rgb '#54B9FF')"
+export BrMagenta="$(color_rgb '#CC75F4')"
+export BrCyan="$(color_rgb '#00DAEF')"
+export BrWhite="$(color_rgb '#FAFAFA')"
 
 # Bold
-export BBlack='\033[1;30m'         # Bold Black
-export BRed='\033[1;31m'           # Bold Red
-export BGreen='\033[1;32m'         # Bold Green
-export BYellow='\033[1;33m'        # Bold Yellow
-export BBlue='\033[1;34m'          # Bold Blue
-export BPurple='\033[1;35m'        # Bold Purple
-export BCyan='\033[1;36m'          # Bold Cyan
-export BWhite='\033[1;37m'         # Bold White
+export BBlack="${Bold}${Black}"
+export BRed="${Bold}${Red}"
+export BGreen="${Bold}${Green}"
+export BYellow="${Bold}${Yellow}"
+export BBlue="${Bold}${Blue}"
+export BPurple="${Bold}${Purple}"
+export BCyan="${Bold}${Cyan}"
+export BWhite="${Bold}${White}"
 
 # Underline
-export UBlack='\033[4;30m'         # Black
-export URed='\033[4;31m'           # Red
-export UGreen='\033[4;32m'         # Green
-export UYellow='\033[4;33m'        # Yellow
-export UBlue='\033[4;34m'          # Blue
-export UPurple='\033[4;35m'        # Purple
-export UCyan='\033[4;36m'          # Cyan
-export UWhite='\033[4;37m'         # White
+export UBlack="${Underline}${Black}"
+export URed="${Underline}${Red}"
+export UGreen="${Underline}${Green}"
+export UYellow="${Underline}${Yellow}"
+export UBlue="${Underline}${Blue}"
+export UPurple="${Underline}${Purple}"
+export UCyan="${Underline}${Cyan}"
+export UWhite="${Underline}${White}"
 
 # Background
-export BackBlack='\033[40m'         # Black
-export BackRed='\033[41m'           # Red
-export BackGreen='\033[42m'         # Green
-export BackYellow='\033[43m'        # Yellow
-export BackBlue='\033[44m'          # Blue
-export BackPurple='\033[45m'        # Purple
-export BackCyan='\033[46m'          # Cyan
-export BackWhite='\033[47m'         # White
+export BackBlack="$(color_rgb "$BlackHex" 48)"
+export BackRed="$(color_rgb "$RedHex" 48)"
+export BackGreen="$(color_rgb "$GreenHex" 48)"
+export BackYellow="$(color_rgb "$YellowHex" 48)"
+export BackBlue="$(color_rgb "$BlueHex" 48)"
+export BackPurple="$(color_rgb "$PurpleHex" 48)"
+export BackCyan="$(color_rgb "$CyanHex" 48)"
+export BackWhite="$(color_rgb "$WhiteHex" 48)"
