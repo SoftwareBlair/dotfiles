@@ -17,10 +17,13 @@ export GIT_CONFIG_SYSTEM=/dev/null
 export GIT_CONFIG_NOSYSTEM=1
 unset GIT_CONFIG_COUNT GIT_CONFIG_PARAMETERS DOTFILES_KERNEL DOTFILES_OS_RELEASE
 mkdir -p "$HOME"
-source "$CHECK_DIR/setup.sh"
+# Load deterministic installer fixtures without network requests or Bun writes.
+load_setup_fixture() {
+    source "$CHECK_DIR/setup.sh"
     install_bun() { :; }
-# General regression fixtures stay deterministic and never perform update requests.
-probe_tool_status() { TOOL_STATE=missing TOOL_VERSION='' TOOL_CACHED=false; }
+    probe_tool_status() { TOOL_STATE=missing TOOL_VERSION='' TOOL_CACHED=false; }
+}
+load_setup_fixture
 
 # Captured prompts must remain readable and honor NO_COLOR and dumb terminals.
 (
@@ -49,6 +52,28 @@ COLOR_CHECK
     ! LC_ALL=C grep -q $'\033' "$CHECK_TMP/prompt-output"
     rg -Fq 'path with %s and spaces' "$CHECK_TMP/prompt-output"
     rg -Fq 'Starship is already installed.' "$CHECK_TMP/prompt-output"
+)
+
+# Shared Homebrew installation preserves formula/cask arguments and update choices.
+(
+    PLATFORM=macos SETUP_PLANNED=true
+    fixture_installed=false fixture_update=n
+    homebrew_tool_present() { [[ "$fixture_installed" == true ]]; }
+    brew() { printf '%s\n' "$*" >> "$CHECK_TMP/homebrew-helper-commands"; }
+    for fixture_tool in starship eza font; do
+        install_homebrew_tool "$fixture_tool" "$fixture_tool" fixture_update > /dev/null
+    done
+    printf '%s\n' 'install starship' 'install eza' 'install --cask font-hack-nerd-font' > "$CHECK_TMP/homebrew-helper-expected"
+    cmp "$CHECK_TMP/homebrew-helper-expected" "$CHECK_TMP/homebrew-helper-commands"
+    fixture_installed=true
+    install_homebrew_tool font Font fixture_update > /dev/null
+    cmp "$CHECK_TMP/homebrew-helper-expected" "$CHECK_TMP/homebrew-helper-commands"
+    fixture_update=y
+    install_homebrew_tool font Font fixture_update > /dev/null
+    [[ "$(tail -1 "$CHECK_TMP/homebrew-helper-commands")" == 'upgrade font-hack-nerd-font' ]]
+    SETUP_PLANNED=false
+    install_homebrew_tool eza eza fixture_update <<< n > /dev/null
+    [[ "$(wc -l < "$CHECK_TMP/homebrew-helper-commands")" -eq 4 ]]
 )
 
 # Keep palette definitions out of callers; terminal controls such as clearing
@@ -166,7 +191,7 @@ COLOR_CHECK
     }
     plan_tools <<< $'none\n3\n' > "$CHECK_TMP/filtered-tools-output"
     tool_selected bun && ! tool_selected gh && ! tool_selected yarn
-    selection="$(sed -n '/Enter numbers separated/,$p' "$CHECK_TMP/filtered-tools-output")"
+    selection="$(sed -n '/Navigate.*Numbers toggle/,$p' "$CHECK_TMP/filtered-tools-output")"
     [[ "$selection" == *'1) [ ]'*'GitHub CLI'*'2) [ ]'*'Yarn'*'3) [ ]'*'Bun'* ]]
     [[ "$selection" != *'Starship'* && "$selection" != *'Node LTS'* ]]
     awk '
@@ -182,7 +207,7 @@ COLOR_CHECK
     probe_tool_status() { TOOL_VERSION=1.0.0 TOOL_STATE=current TOOL_CACHED=false; }
     plan_tools </dev/null > "$CHECK_TMP/all-current-output"
     rg -q 'All optional tools are up to date' "$CHECK_TMP/all-current-output"
-    ! rg -q 'Enter numbers separated' "$CHECK_TMP/all-current-output"
+    ! rg -q 'Navigate.*Numbers toggle' "$CHECK_TMP/all-current-output"
 )
 
 # Configuration values and symlink arrows align without widening Yes/No choices.
@@ -193,12 +218,15 @@ COLOR_CHECK
     ZED_PLAN_ENABLED=false ZED_PLAN_TARGETS=()
     show_git_choices > "$CHECK_TMP/aligned-git-output"
     awk '
-        /Identity/ {position=index($0, "Example User")}
-        /Pull behavior/ {if (index($0, "Enable rebase") != position) failed=1}
-        /core.editor/ {if (index($0, "not set") != position) failed=1}
-        /commit.gpgsign/ {if (index($0, "true") != position) failed=1}
-        END {exit (failed || !position)}
+        /^    [[:alnum:]]+ + = / {
+            column=index($0, " = ")
+            if (position && position != column) failed=1
+            position=column; rows++
+        }
+        END {exit (failed || rows < 10)}
     ' "$CHECK_TMP/aligned-git-output"
+    rg -q '^  \[user\]$' "$CHECK_TMP/aligned-git-output"
+    rg -q '^    # editor: not set; keep current setting$' "$CHECK_TMP/aligned-git-output"
     LINK_PLAN_TARGETS=("$HOME/.zshrc" "$HOME/.zshenv" "$HOME/settings.json")
     LINK_PLAN_SOURCES=("$DOTFILES_DIR/.zshrc" "$DOTFILES_DIR/.zshenv" "$DOTFILES_DIR/.config/zed/settings.json")
     LINK_PLAN_ACTIONS=(create replace overwrite)
@@ -303,9 +331,7 @@ eval "$check_package_probe"
 
 # Check GitHub CLI's standalone routes and repeatable signed APT configuration.
 (
-    source "$CHECK_DIR/setup.sh"
-    install_bun() { :; }
-    probe_tool_status() { TOOL_STATE=missing TOOL_VERSION='' TOOL_CACHED=false; }
+    load_setup_fixture
     brew() { printf 'brew %s\n' "$*" >> "$CHECK_TMP/commands"; }
     dpkg() { [[ "$*" == --print-architecture ]]; echo arm64; }
     curl() {
@@ -400,9 +426,7 @@ FIXTURE
 
 # Test eza's native and repository fallback paths without touching /etc.
 (
-    source "$CHECK_DIR/setup.sh"
-    install_bun() { :; }
-    probe_tool_status() { TOOL_STATE=missing TOOL_VERSION='' TOOL_CACHED=false; }
+    load_setup_fixture
     command() {
         if [[ "$1" == -v && "$2" == eza ]]; then return 1; fi
         builtin command "$@"
@@ -441,9 +465,7 @@ FIXTURE
 
 # Exercise font copying, XDG location, cache refresh and repeat-install skipping.
 (
-    source "$CHECK_DIR/setup.sh"
-    install_bun() { :; }
-    probe_tool_status() { TOOL_STATE=missing TOOL_VERSION='' TOOL_CACHED=false; }
+    load_setup_fixture
     PLATFORM=fedora
     export XDG_DATA_HOME="$CHECK_TMP/data"
     fc-list() {
@@ -575,8 +597,8 @@ planned@example.invalid
 
 none
 
-1
 n
+1
 n
 CANCEL
     diff -r "$CHECK_TMP/wizard-original" "$HOME"
@@ -590,8 +612,8 @@ planned@example.invalid
 
 none
 
-1
 n
+1
 y
 DRY_RUN
     diff -r "$CHECK_TMP/wizard-original" "$HOME"
@@ -601,6 +623,8 @@ DRY_RUN
     rg -q 'Step 4 of 4' "$CHECK_TMP/dry-run-output"
     ! rg -q 'Step 7 of 7|Existing Git configuration found' "$CHECK_TMP/dry-run-output"
     rg -q 'Step 2 of 2' "$CHECK_TMP/dry-run-output"
+    shell_flow="$(cat "$CHECK_TMP/dry-run-output")"
+    [[ "$shell_flow" == *'Step 1 of 2  Personal login profile'*'Create a personal .zprofile file?'*'Step 2 of 2  Link configuration files'* ]]
     main --dry-run -c install_dependencies <<< $'\ny' > "$CHECK_TMP/dry-run-output"
     [[ ! -e "$CHECK_TMP/wizard-applied" ]]
     # EOF at final confirmation must also leave all files untouched.
@@ -612,8 +636,8 @@ planned@example.invalid
 
 none
 
-1
 n
+1
 END_INPUT
     diff -r "$CHECK_TMP/wizard-original" "$HOME"
     [[ ! -e "$CHECK_TMP/wizard-applied" ]]
@@ -625,8 +649,8 @@ planned@example.invalid
 
 none
 
-1
 n
+1
 y
 APPLY
     [[ "$(cat "$CHECK_TMP/wizard-applied")" == $'dependencies\nnode' ]]
@@ -636,12 +660,12 @@ APPLY
     rg -q 'Troubleshooting.*update your system and retry setup' "$CHECK_TMP/wizard-output"
     awk '
         /^Review & confirm$/ { review=1 }
-        review && /^  (Platform|Repository|Required|Identity|Personal profile) +/ {
+        review && /^  (Platform|Repository|Required|Personal profile) +/ {
             match($0, /^  [[:alnum:] ]+  +/)
             if (column && column != RLENGTH) exit 1
             column=RLENGTH; rows++
         }
-        END { if (rows < 5) exit 1 }
+        END { if (rows < 4) exit 1 }
     ' "$CHECK_TMP/wizard-output"
     # Individual steps use the same final confirmation.
     main -c install_dependencies <<< $'\nn' > "$CHECK_TMP/wizard-output"
@@ -923,7 +947,7 @@ OWNERSHIP_NVM
     git config --global pull.rebase true
     plan_git_configuration <<< $'y\nExample User\nuser@example.com\n\nnone\n\n' > "$CHECK_TMP/pull-summary"
     show_git_choices >> "$CHECK_TMP/pull-summary"
-    rg -q 'Use merge-based pulls' "$CHECK_TMP/pull-summary"
+    rg -q 'rebase + = false' "$CHECK_TMP/pull-summary"
     ! rg -q 'Rebase on pull.*n' "$CHECK_TMP/pull-summary"
     SETUP_PLANNED=true
     configure_git
@@ -1066,7 +1090,7 @@ OWNERSHIP_NVM
     [[ -f "$second/late" ]]
 )
 
-# Shell setup groups links into one choice, then the profile. All three policies
+# Shell setup asks about the profile before grouping links into one choice. All three policies
 # defer mutations until confirmation, and invalid choices are retried.
 (
     export HOME="$CHECK_TMP/link-policy-home" ZDOTDIR="$CHECK_TMP/link-policy-home/zsh"
@@ -1078,11 +1102,11 @@ OWNERSHIP_NVM
             rm -f "$target"
             printf 'original\n' > "$target"
         done
-        main --dry-run -c symlink_dotfiles <<< "$policy"$'\nn\ny' > "$CHECK_TMP/policy-output"
+        main --dry-run -c symlink_dotfiles <<< $'n\n'"$policy"$'\ny' > "$CHECK_TMP/policy-output"
         [[ "$(cat "$ZDOTDIR/.zshrc")" == original ]]
         rg -q 'Step 2 of 2' "$CHECK_TMP/policy-output"
         ! rg -q 'Step 3 of' "$CHECK_TMP/policy-output"
-        main -c symlink_dotfiles <<< "$policy"$'\nn\ny' > "$CHECK_TMP/policy-output"
+        main -c symlink_dotfiles <<< $'n\n'"$policy"$'\ny' > "$CHECK_TMP/policy-output"
         case "$policy" in
             1)
                 [[ -L "$ZDOTDIR/.zshrc" && -L "$ZDOTDIR/.zshenv" && "$(cat "$XDG_CONFIG_HOME/starship.toml")" == original ]]
@@ -1098,7 +1122,7 @@ OWNERSHIP_NVM
         [[ ! -e "$ZDOTDIR/.zprofile" ]]
     done
     # Empty input selects backup; an invalid selection is not applied.
-    collect_setup_choices symlink_dotfiles <<< $'invalid\n\nn' > "$CHECK_TMP/policy-output"
+    collect_setup_choices symlink_dotfiles <<< $'n\ninvalid\n\n' > "$CHECK_TMP/policy-output"
     [[ "${LINK_PLAN_ACTIONS[0]}" == replace ]]
     rg -q 'Enter 1, 2 or 3' "$CHECK_TMP/policy-output"
     collect_setup_choices symlink_dotfiles </dev/null && exit 1

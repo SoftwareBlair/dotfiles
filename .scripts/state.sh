@@ -33,40 +33,27 @@ package_installed() {
 begin_install_tracking() {
     setup_state_file
     TRACK_INSTALLS=true
-    local packages=() package
+    local packages=() candidates=() package id found existing
     TRACK_MISSING_PACKAGES=()
-    case "$PLATFORM" in
-        macos) packages=(go python gh starship eza zsh-autosuggestions zsh-syntax-highlighting z font-hack-nerd-font bun) ;;
-        arch) packages=(zsh git curl ca-certificates github-cli starship eza zsh-autosuggestions zsh-syntax-highlighting ttf-hack-nerd docker go python python-pip unzip) ;;
-        fedora) packages=(zsh git curl ca-certificates gh zsh-autosuggestions zsh-syntax-highlighting fontconfig unzip moby-engine docker-cli golang python3 python3-pip eza) ;;
-        debian) packages=(zsh git curl ca-certificates zsh-autosuggestions zsh-syntax-highlighting fontconfig unzip docker.io docker-cli golang-go python3 python3-pip python3-venv gh eza gpg) ;;
-    esac
-    for package in "${packages[@]}"; do
-        if [[ "${TOOL_SELECTION_SET:-false}" == true ]]; then
-            case "$package" in
-                gh|github-cli) tool_selected gh || continue ;;
-                starship) tool_selected starship || continue ;;
-                eza|gpg) tool_selected eza || continue ;;
-                zsh-autosuggestions) tool_selected autosuggestions || continue ;;
-                zsh-syntax-highlighting) tool_selected highlighting || continue ;;
-                z) tool_selected z || continue ;;
-                bun) tool_selected bun || continue ;;
-                unzip) tool_selected font || tool_selected bun || continue ;;
-                font-hack-nerd-font|ttf-hack-nerd|fontconfig) tool_selected font || continue ;;
-                go|golang|golang-go) tool_selected go || continue ;;
-                python|python3|python-pip|python3-pip|python3-venv) tool_selected python || continue ;;
-                docker|docker.io|docker-cli|moby-engine) tool_selected docker || continue ;;
-            esac
-        fi
-        if ! package_installed "$package"; then
-            TRACK_MISSING_PACKAGES+=("$package")
-        fi
+    for id in prerequisites go python gh starship eza autosuggestions highlighting z font bun docker; do
+        if [[ "$id" != prerequisites ]]; then tool_selected "$id" || continue; fi
+        tool_package_map "$id"
+        candidates=(${TOOL_SUPPORT_PACKAGES[@]+"${TOOL_SUPPORT_PACKAGES[@]}"})
+        if [[ "$TOOL_TRACK_NATIVE" == true ]]; then candidates=(${TOOL_NATIVE_PACKAGES[@]+"${TOOL_NATIVE_PACKAGES[@]}"} ${candidates[@]+"${candidates[@]}"}); fi
+        for package in ${candidates[@]+"${candidates[@]}"}; do
+            found=false
+            for existing in ${packages[@]+"${packages[@]}"}; do [[ "$package" != "$existing" ]] || found=true; done
+            if [[ "$found" == false ]]; then packages+=("$package"); fi
+        done
+    done
+    for package in ${packages[@]+"${packages[@]}"}; do
+        if ! package_installed "$package"; then TRACK_MISSING_PACKAGES+=("$package"); fi
     done
 }
 
 finish_install_tracking() {
     local package
-    for package in "${TRACK_MISSING_PACKAGES[@]}"; do
+    for package in ${TRACK_MISSING_PACKAGES[@]+"${TRACK_MISSING_PACKAGES[@]}"}; do
         if package_installed "$package"; then
             track_install "$PLATFORM" "$package"
         fi
@@ -291,17 +278,17 @@ remove_tracked_packages() {
     if (( ${#native_packages[@]} > 0 )); then
         case "$PLATFORM" in
             macos)
-                for package in "${native_packages[@]}"; do
+                for package in ${native_packages[@]+"${native_packages[@]}"}; do
                     if [[ "$package" == font-hack-nerd-font ]]; then
                         brew uninstall --cask "$package" || status=$?
                     else brew uninstall "$package" || status=$?; fi
                 done ;;
-            arch) run_with_sudo pacman -R -- "${native_packages[@]}" || status=$? ;;
-            fedora) run_with_sudo dnf --setopt=clean_requirements_on_remove=False remove -- "${native_packages[@]}" || status=$? ;;
-            debian) run_with_sudo apt-get remove -- "${native_packages[@]}" || status=$? ;;
+            arch) run_with_sudo pacman -R -- ${native_packages[@]+"${native_packages[@]}"} || status=$? ;;
+            fedora) run_with_sudo dnf --setopt=clean_requirements_on_remove=False remove -- ${native_packages[@]+"${native_packages[@]}"} || status=$? ;;
+            debian) run_with_sudo apt-get remove -- ${native_packages[@]+"${native_packages[@]}"} || status=$? ;;
         esac
     fi
-    for package in "${native_packages[@]}"; do
+    for package in ${native_packages[@]+"${native_packages[@]}"}; do
         if ! package_installed "$package"; then forget_install "$PLATFORM" "$package"; fi
     done
     [[ "$status" == 0 ]] || return "$status"

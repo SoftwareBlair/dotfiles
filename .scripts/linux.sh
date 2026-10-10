@@ -34,48 +34,32 @@ install_dependencies() {
         install_xcode_command_line_tools
         install_homebrew
     else
-        for package in zsh git curl ca-certificates; do
+        tool_package_map prerequisites
+        for package in ${TOOL_NATIVE_PACKAGES[@]+"${TOOL_NATIVE_PACKAGES[@]}"}; do
             if ! package_installed "$package"; then prerequisites+=("$package"); fi
         done
         if (( ${#prerequisites[@]} > 0 )); then
-            case "$PLATFORM" in
-                arch) install_arch_packages "${prerequisites[@]}" ;;
-                fedora) run_with_sudo dnf install "${prerequisites[@]}" ;;
-                debian) run_with_sudo apt-get update
-                    run_with_sudo apt-get install "${prerequisites[@]}" ;;
-            esac
+            if [[ "$PLATFORM" == debian ]]; then run_with_sudo apt-get update; fi
+            install_native_packages ${prerequisites[@]+"${prerequisites[@]}"}
         fi
     fi
-    local packages=()
-    if tool_requested go; then
-        case "$PLATFORM" in macos|arch) packages+=(go) ;; fedora) packages+=(golang) ;; debian) packages+=(golang-go) ;; esac
-    fi
-    if tool_requested python; then
-        case "$PLATFORM" in
-            macos) packages+=(python) ;;
-            arch) packages+=(python python-pip) ;;
-            fedora) packages+=(python3 python3-pip) ;;
-            debian) packages+=(python3 python3-pip python3-venv) ;;
-        esac
-    fi
-    if tool_requested docker && [[ "$PLATFORM" != macos ]]; then
-        case "$PLATFORM" in arch) packages+=(docker) ;; fedora) packages+=(moby-engine docker-cli) ;; debian) packages+=(docker.io) ;; esac
-    fi
-    if (( ${#packages[@]} > 0 )); then
-        case "$PLATFORM" in
-            macos) brew install "${packages[@]}" ;;
-            arch) install_arch_packages "${packages[@]}" ;;
-            fedora) run_with_sudo dnf install "${packages[@]}" ;;
-            debian) run_with_sudo apt-get install "${packages[@]}" ;;
-        esac
-    fi
-    if [[ "$PLATFORM" == debian ]] && tool_requested docker && apt-cache policy docker-cli | grep -E 'Candidate: [^ (]' >/dev/null; then
-        run_with_sudo apt-get install docker-cli
+    local packages=() tool
+    for tool in go python docker; do
+        tool_requested "$tool" || continue
+        tool_package_map "$tool"
+        packages+=(${TOOL_NATIVE_PACKAGES[@]+"${TOOL_NATIVE_PACKAGES[@]}"})
+    done
+    install_native_packages ${packages[@]+"${packages[@]}"}
+    if [[ "$PLATFORM" == debian ]] && tool_requested docker; then
+        tool_package_map docker
+        local docker_cli="${TOOL_SUPPORT_PACKAGES[0]}"
+        if apt-cache policy "$docker_cli" | grep -E 'Candidate: [^ (]' >/dev/null; then
+            install_native_packages "$docker_cli"
+        fi
     fi
     if tool_requested gh; then install_github_cli; fi
     if tool_requested bun; then install_bun; fi
     export PATH="$HOME/.local/bin:$PATH"
-    local tool
     for tool in starship eza font; do
         tool_requested "$tool" || continue
         case "$tool" in
@@ -97,19 +81,14 @@ install_bun() {
     fi
     # Package-managed installations stay with their original manager.
     if package_installed bun; then
-        case "$PLATFORM" in
-            arch) install_arch_packages bun ;;
-            fedora) run_with_sudo dnf install bun ;;
-            debian) run_with_sudo apt-get update; run_with_sudo apt-get install bun ;;
-        esac
+        if [[ "$PLATFORM" == debian ]]; then run_with_sudo apt-get update; fi
+        install_native_packages "$(tool_package bun)"
         return
     fi
     if ! command -v unzip >/dev/null; then
-        case "$PLATFORM" in
-            arch) install_arch_packages unzip ;;
-            fedora) run_with_sudo dnf install unzip ;;
-            debian) run_with_sudo apt-get update; run_with_sudo apt-get install unzip ;;
-        esac
+        if [[ "$PLATFORM" == debian ]]; then run_with_sudo apt-get update; fi
+        tool_package_map bun
+        install_native_packages ${TOOL_SUPPORT_PACKAGES[@]+"${TOOL_SUPPORT_PACKAGES[@]}"}
     fi
     install_bun_binary
 }
@@ -131,17 +110,14 @@ install_bun_binary() (
 )
 
 install_github_cli() {
-    case "$PLATFORM" in
-        macos) brew install gh ;;
-        arch) install_arch_packages github-cli ;;
-        fedora) run_with_sudo dnf install gh ;;
-        debian)
-            run_with_sudo apt-get update
-            run_with_sudo apt-get install curl ca-certificates
-            configure_github_cli_apt_repository
-            run_with_sudo apt-get update
-            run_with_sudo apt-get install gh ;;
-    esac
+    if [[ "$PLATFORM" == debian ]]; then
+        run_with_sudo apt-get update
+        tool_package_map download
+        install_native_packages ${TOOL_NATIVE_PACKAGES[@]+"${TOOL_NATIVE_PACKAGES[@]}"}
+        configure_github_cli_apt_repository
+        run_with_sudo apt-get update
+    fi
+    install_native_packages "$(tool_package gh)"
 }
 
 # Use GitHub's packages rather than older distro builds with deprecated APIs.
@@ -160,17 +136,14 @@ configure_github_cli_apt_repository() (
 
 install_linux_eza() {
     if [[ "${TOOL_SELECTION_SET:-false}" != true ]]; then command -v eza >/dev/null 2>&1 && return; fi
-    case "$PLATFORM" in
-        arch) install_arch_packages eza ;;
-        fedora) run_with_sudo dnf install eza ;;
-        debian)
+    if [[ "$PLATFORM" == debian ]]; then
+        run_with_sudo apt-get update
+        if ! apt-cache policy eza | grep -E 'Candidate: [^ (]' >/dev/null; then
+            configure_eza_apt_repository
             run_with_sudo apt-get update
-            if ! apt-cache policy eza | grep -E 'Candidate: [^ (]' >/dev/null; then
-                configure_eza_apt_repository
-                run_with_sudo apt-get update
-            fi
-            run_with_sudo apt-get install eza ;;
-    esac
+        fi
+    fi
+    install_native_packages "$(tool_package eza)"
 }
 
 # Follow eza's documented signed repository setup for older APT releases.
@@ -179,7 +152,8 @@ configure_eza_apt_repository() (
     local staging
     staging="$(mktemp -d)"
     trap 'rm -rf "$staging"' EXIT
-    run_with_sudo apt-get install gpg
+    tool_package_map eza
+    install_native_packages ${TOOL_SUPPORT_PACKAGES[@]+"${TOOL_SUPPORT_PACKAGES[@]}"}
     ui_download 'eza signing key' curl -fsSL https://raw.githubusercontent.com/eza-community/eza/main/deb.asc -o "$staging/deb.asc"
     gpg --batch --yes --dearmor -o "$staging/gierens.gpg" "$staging/deb.asc"
     printf '%s\n' 'deb [signed-by=/etc/apt/keyrings/gierens.gpg] http://deb.gierens.de stable main' > "$staging/gierens.list"
@@ -191,15 +165,13 @@ configure_eza_apt_repository() (
 install_linux_hack_nerd_font() (
     set -euo pipefail
     if [[ "$PLATFORM" == arch ]]; then
-        install_arch_packages ttf-hack-nerd
+        install_native_packages "$(tool_package font)"
         return
     fi
     if ! command -v fc-cache >/dev/null 2>&1 || ! command -v fc-list >/dev/null 2>&1 || ! command -v unzip >/dev/null 2>&1; then
-        case "$PLATFORM" in
-            fedora) run_with_sudo dnf install fontconfig unzip ;;
-            debian) run_with_sudo apt-get update
-                    run_with_sudo apt-get install fontconfig unzip ;;
-        esac
+        if [[ "$PLATFORM" == debian ]]; then run_with_sudo apt-get update; fi
+        tool_package_map font
+        install_native_packages ${TOOL_SUPPORT_PACKAGES[@]+"${TOOL_SUPPORT_PACKAGES[@]}"}
     fi
     if fc-list : family | grep 'Hack Nerd Font' >/dev/null; then
         echo 'Hack Nerd Font is already installed.'
@@ -215,7 +187,7 @@ install_linux_hack_nerd_font() (
     local fonts=("$staging/fonts/"*.ttf)
     [[ -f "${fonts[0]}" ]] || { echo 'Hack archive contains no TTF fonts.' >&2; return 1; }
     mkdir -p "$directory"
-    for font in "${fonts[@]}"; do
+    for font in ${fonts[@]+"${fonts[@]}"}; do
         target="$directory/${font##*/}"
         [[ ! -e "$target" && ! -L "$target" ]] || continue
         install -m 644 "$font" "$target"
@@ -237,11 +209,8 @@ install_linux_starship() {
         [[ -e "$HOME/.local/bin/starship" || -L "$HOME/.local/bin/starship" ]] && return
         command -v starship >/dev/null 2>&1 && return
     elif package_installed starship; then
-        case "$PLATFORM" in
-            arch) install_arch_packages starship ;;
-            fedora) run_with_sudo dnf install starship ;;
-            debian) run_with_sudo apt-get update; run_with_sudo apt-get install starship ;;
-        esac
+        if [[ "$PLATFORM" == debian ]]; then run_with_sudo apt-get update; fi
+        install_native_packages "$(tool_package starship)"
         return
     fi
     local target="$HOME/.local/bin/starship" owned=false
@@ -256,16 +225,15 @@ install_linux_starship() {
 }
 
 install_linux_plugins() {
-    local packages=()
-    if tool_requested autosuggestions; then packages+=(zsh-autosuggestions); fi
-    if tool_requested highlighting; then packages+=(zsh-syntax-highlighting); fi
+    local packages=() tool
+    for tool in autosuggestions highlighting; do
+        tool_requested "$tool" || continue
+        tool_package_map "$tool"
+        packages+=(${TOOL_NATIVE_PACKAGES[@]+"${TOOL_NATIVE_PACKAGES[@]}"})
+    done
     if (( ${#packages[@]} > 0 )); then
-        case "$PLATFORM" in
-            arch) install_arch_packages "${packages[@]}" ;;
-            fedora) run_with_sudo dnf install "${packages[@]}" ;;
-            debian) run_with_sudo apt-get update
-                run_with_sudo apt-get install "${packages[@]}" ;;
-        esac
+        if [[ "$PLATFORM" == debian ]]; then run_with_sudo apt-get update; fi
+        install_native_packages ${packages[@]+"${packages[@]}"}
     fi
     tool_requested z || return 0
     # z is installed per user because its distro package availability varies.

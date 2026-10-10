@@ -45,6 +45,23 @@ ui_value() {
     printf '  %b%-*s%b  %b%s%b\n' "$UI_BOLD" "${UI_LABEL_WIDTH:-0}" "$1" "$UI_RESET" "${3:-$UI_ACCENT}" "$2" "$UI_RESET"
 }
 
+# Git-style configuration previews use the shared palette and escaped strings.
+ui_config_section() { printf '  %b[%s]%b\n' "$UI_HEADING" "$1" "$UI_RESET"; }
+ui_config_comment() { printf '    %b# %s%b\n' "$UI_MUTED" "$1" "$UI_RESET"; }
+ui_config_setting() {
+    local value="$2"
+    case "$value" in
+        true|false) ;;
+        *)
+            value="${value//\\/\\\\}"
+            value="${value//\"/\\\"}"
+            value="${value//$'\n'/\\n}"
+            value="${value//$'\t'/\\t}"
+            value="\"$value\"" ;;
+    esac
+    printf '    %b%-*s%b = %b%s%b\n' "$UI_BOLD" "${UI_CONFIG_KEY_WIDTH:-0}" "$1" "$UI_RESET" "$UI_ACCENT" "$value" "$UI_RESET"
+}
+
 ui_columns() {
     local label
     for label in "$@"; do
@@ -141,127 +158,109 @@ ui_tool_body() {
     printf '%b%s%b' "$state_style" "$(tool_status_text "$index")" "$reset"
 }
 
-ui_tool_option() {
-    local number_width="${#TOOL_SELECTABLE_INDICES[@]}"
-    printf '  %b%*s) [%s]%b  ' "$UI_BOLD" "${#number_width}" "$3" "$2" "$UI_RESET"
-    ui_tool_body "$1"
-    printf '\n'
-}
-
 ui_symlink() {
     printf '  %b%-*s%b -> %b%s%b\n' "$UI_ACCENT" "${UI_LINK_NAME_WIDTH:-0}" "${1##*/}" "$UI_RESET" "$UI_SUCCESS" "$2" "$UI_RESET"
 }
 
-# Read single keys without changing terminal settings outside each read call.
+# Rendering and selection policy stay with each caller; input is shared.
+ui_tool_selection_body() { ui_tool_body "${TOOL_SELECTABLE_INDICES[$1]}" "${2:-}"; }
+ui_tool_selection_selected() { [[ "${TOOL_CHOICES[${TOOL_SELECTABLE_INDICES[$1]}]}" == true ]]; }
+ui_tool_selection_toggle() { toggle_tool "${TOOL_SELECTABLE_INDICES[$1]}"; }
+
 ui_tool_selector() {
-    [[ -t 0 && -t 1 && "${TERM:-dumb}" != dumb ]] || return 1
-    local cursor=0 index option key prefix direction mark pointer rendered=false start=0 visible rows=0 width terminal_size line footer
     local TOOL_SELECTABLE_INDICES=()
-    tool_selection_indices
     local UI_TOOL_NAME_WIDTH=0 UI_TOOL_VERSION_WIDTH=0
+    tool_selection_indices
     ui_tool_columns
+    ui_select_engine "${#TOOL_SELECTABLE_INDICES[@]}" ui_tool_selection_body \
+        ui_tool_selection_selected ui_tool_selection_toggle select_all_tools Tool true
+}
+
+ui_config_selection_body() {
+    local accent='' muted='' reset=''
+    if [[ "${2:-}" != plain ]]; then accent="$UI_ACCENT" muted="$UI_MUTED" reset="$UI_RESET"; fi
+    printf '%b%-*s%b  %b%s%b' "$accent" "$UI_SELECT_LABEL_WIDTH" "${UI_SELECT_LABELS[$1]}" "$reset" "$muted" "${UI_SELECT_DETAILS[$1]}" "$reset"
+}
+ui_config_selection_selected() { [[ "${UI_SELECT_CHOICES[$1]}" == true ]]; }
+ui_config_selection_toggle() {
+    if ui_config_selection_selected "$1"; then UI_SELECT_CHOICES[$1]=false; else UI_SELECT_CHOICES[$1]=true; fi
+}
+ui_config_selection_all() {
+    local index
+    for ((index=0; index<${#UI_SELECT_CHOICES[@]}; index++)); do
+        if [[ "$1" == all ]]; then UI_SELECT_CHOICES[$index]=true; else UI_SELECT_CHOICES[$index]=false; fi
+    done
+}
+ui_multiselect() {
+    local UI_SELECT_LABEL_WIDTH=0 label
+    for label in ${UI_SELECT_LABELS[@]+"${UI_SELECT_LABELS[@]}"}; do
+        if (( ${#label} > UI_SELECT_LABEL_WIDTH )); then UI_SELECT_LABEL_WIDTH="${#label}"; fi
+    done
+    ui_select_engine "${#UI_SELECT_LABELS[@]}" ui_config_selection_body \
+        ui_config_selection_selected ui_config_selection_toggle ui_config_selection_all Setting false
+}
+
+# Callback names are internal functions, never commands taken from user input.
+ui_select_engine() {
+    local count="$1" body="$2" selected="$3" toggle="$4" select_all="$5" noun="$6" footer_enabled="$7"
+    local cursor=0 index option key prefix direction mark pointer start=0 visible rows=0 width terminal_size line footer
+    local rendered=false interactive=false answer token valid number_width="${#1}"
+    local tokens=()
+    local key_timeout=0.1
+    # Bash 3.2 accepts only whole seconds for read's timeout.
+    if (( BASH_VERSINFO[0] < 4 )); then key_timeout=1; fi
+    (( count > 0 )) || return 0
+    if [[ -t 0 && -t 1 && "${TERM:-dumb}" != dumb ]]; then interactive=true; fi
     terminal_size="$(stty size 2>/dev/null)" || terminal_size=''
     width="${terminal_size##* }"
-    [[ -n "$width" && "$width" != 0 ]] || width="${COLUMNS:-80}"
-    [[ "$width" =~ ^[0-9]+$ ]] && (( width > 16 )) || width=80
-    local count="${#TOOL_SELECTABLE_INDICES[@]}"
-    (( count > 0 )) || return 0
-    printf '\n'
-    ui_item 'Navigate' 'Up/Down: move | Space: select/deselect | Enter: continue'
-    ui_item 'Shortcuts' 'a: select all | n: clear optional tools | q: cancel'
+    [[ "$width" =~ ^[0-9]+$ && "$width" -gt 16 ]] || width="${COLUMNS:-80}"
+    [[ "$width" =~ ^[0-9]+$ && "$width" -gt 16 ]] || width=80
+    if [[ "$interactive" == true ]]; then
+        ui_item 'Navigate' 'Up/Down: move | Space: select/deselect | Enter: continue'
+        ui_item 'Shortcuts' 'a: select all | n: clear selections | q: cancel'
+    else
+        ui_item 'Navigate' 'Numbers toggle selections; all selects all; none clears; Enter continues; q cancels.'
+    fi
     printf '\n'
     visible="$count"
-    (( visible <= 5 )) || visible=5
+    if [[ "$interactive" == true ]] && (( visible > 5 )); then visible=5; fi
     while :; do
         if (( cursor < start )); then start="$cursor"; fi
         if (( cursor >= start+visible )); then start=$((cursor-visible+1)); fi
         if [[ "$rendered" == true ]]; then printf '\033[%sA\r\033[J' "$rows"; fi
         rows=0
         for ((option=start; option<start+visible; option++)); do
-            index="${TOOL_SELECTABLE_INDICES[$option]}"
             mark=' ' pointer=' '
-            [[ "${TOOL_CHOICES[$index]}" != true ]] || mark=x
-            [[ "$option" != "$cursor" ]] || pointer='>'
-            line="  $pointer [$mark] $(ui_tool_body "$index" plain)"
-            printf '  %b%s%b [%s] ' "$UI_PROGRESS" "$pointer" "$UI_RESET" "$mark"
-            ui_tool_body "$index"
-            printf '\n'
-            # Count terminal rows, including wrapping, so redraws clear the whole list.
-            rows=$((rows+(${#line}+width-1)/width))
-        done
-        footer="  Tool $((cursor+1)) of $count (Up/Down scrolls)"
-        printf '%s\n' "$footer"
-        rows=$((rows+(${#footer}+width-1)/width))
-        rendered=true
-        IFS= read -r -s -n 1 key || return 1
-        case "$key" in
-            '') return 0 ;;
-            ' ')
-                toggle_tool "${TOOL_SELECTABLE_INDICES[$cursor]}" ;;
-            a|n)
-                if [[ "$key" == a ]]; then select_all_tools all; else select_all_tools none; fi ;;
-            q) return 1 ;;
-            $'\033')
-                IFS= read -r -s -n 1 -t 0.1 prefix || continue
-                [[ "$prefix" == '[' || "$prefix" == O ]] || continue
-                IFS= read -r -s -n 1 -t 0.1 direction || continue
-                case "$direction" in
-                    A) cursor=$(((cursor+count-1)%count)) ;;
-                    B) cursor=$(((cursor+1)%count)) ;;
-                esac ;;
-        esac
-    done
-}
-
-# Shared checkbox controls for configuration choices. Callers own the arrays.
-ui_multiselect() {
-    local count="${#UI_SELECT_LABELS[@]}" cursor=0 index label_width=0 mark pointer key prefix direction
-    local rows=0 rendered=false interactive=false terminal_size width line answer token valid
-    local tokens=()
-    for line in "${UI_SELECT_LABELS[@]}"; do
-        if (( ${#line} > label_width )); then label_width="${#line}"; fi
-    done
-    if [[ -t 0 && -t 1 && "${TERM:-dumb}" != dumb ]]; then interactive=true; fi
-    terminal_size="$(stty size 2>/dev/null)" || terminal_size=''
-    width="${terminal_size##* }"
-    [[ "$width" =~ ^[0-9]+$ && "$width" -gt 16 ]] || width=80
-    if [[ "$interactive" == true ]]; then
-        ui_item 'Navigate' 'Up/Down: move | Space: select/deselect | Enter: continue'
-        ui_item 'Shortcuts' 'a: select all | n: clear selections | q: cancel'
-    else
-        ui_item 'Navigate' 'Numbers toggle settings; all selects all; none clears; Enter continues; q cancels.'
-    fi
-    printf '\n'
-    while :; do
-        if [[ "$rendered" == true ]]; then printf '\033[%sA\r\033[J' "$rows"; fi
-        rows=0
-        for ((index=0; index<count; index++)); do
-            mark=' ' pointer=' '
-            [[ "${UI_SELECT_CHOICES[$index]}" != true ]] || mark=x
+            if "$selected" "$option"; then mark=x; fi
             if [[ "$interactive" == true ]]; then
-                [[ "$cursor" != "$index" ]] || pointer='>'
+                [[ "$cursor" != "$option" ]] || pointer='>'
                 printf -v prefix '  %s [%s] ' "$pointer" "$mark"
             else
-                printf -v prefix '  %s) [%s] ' "$((index+1))" "$mark"
+                printf -v prefix '  %*s) [%s] ' "$number_width" "$((option+1))" "$mark"
             fi
-            printf -v line '%s%-*s  %s' "$prefix" "$label_width" "${UI_SELECT_LABELS[$index]}" "${UI_SELECT_DETAILS[$index]}"
-            printf '%b%s%b%b%-*s%b  %b%s%b\n' "$UI_PROGRESS" "$prefix" "$UI_RESET" "$UI_ACCENT" "$label_width" "${UI_SELECT_LABELS[$index]}" "$UI_RESET" "$UI_MUTED" "${UI_SELECT_DETAILS[$index]}" "$UI_RESET"
+            line="$prefix$("$body" "$option" plain)"
+            printf '%b%s%b' "$UI_PROGRESS" "$prefix" "$UI_RESET"
+            "$body" "$option"
+            printf '\n'
             rows=$((rows+(${#line}+width-1)/width))
         done
         if [[ "$interactive" == true ]]; then
+            if [[ "$footer_enabled" == true ]]; then
+                footer="  $noun $((cursor+1)) of $count (Up/Down scrolls)"
+                printf '%s\n' "$footer"
+                rows=$((rows+(${#footer}+width-1)/width))
+            fi
             rendered=true
             IFS= read -r -s -n 1 key || return 1
             case "$key" in
                 '') return 0 ;;
-                ' ') if [[ "${UI_SELECT_CHOICES[$cursor]}" == true ]]; then UI_SELECT_CHOICES[$cursor]=false; else UI_SELECT_CHOICES[$cursor]=true; fi ;;
-                a|n) for ((index=0; index<count; index++)); do
-                    if [[ "$key" == a ]]; then UI_SELECT_CHOICES[$index]=true; else UI_SELECT_CHOICES[$index]=false; fi
-                done ;;
+                ' ') "$toggle" "$cursor" ;;
+                a|n) if [[ "$key" == a ]]; then "$select_all" all; else "$select_all" none; fi ;;
                 q) return 1 ;;
                 $'\033')
-                    IFS= read -r -s -n 1 -t 0.1 prefix || continue
+                    IFS= read -r -s -n 1 -t "$key_timeout" prefix || continue
                     [[ "$prefix" == '[' || "$prefix" == O ]] || continue
-                    IFS= read -r -s -n 1 -t 0.1 direction || continue
+                    IFS= read -r -s -n 1 -t "$key_timeout" direction || continue
                     case "$direction" in A) cursor=$(((cursor+count-1)%count)) ;; B) cursor=$(((cursor+1)%count)) ;; esac ;;
             esac
         else
@@ -270,22 +269,17 @@ ui_multiselect() {
             case "$answer" in
                 '') return 0 ;;
                 q) return 1 ;;
-                all|none) for ((index=0; index<count; index++)); do
-                    if [[ "$answer" == all ]]; then UI_SELECT_CHOICES[$index]=true; else UI_SELECT_CHOICES[$index]=false; fi
-                done ;;
+                all|none) "$select_all" "$answer" ;;
                 *)
                     answer="${answer//,/ }"
                     read -r -a tokens <<< "$answer"
                     valid=true
                     [[ "${#tokens[@]}" -gt 0 ]] || valid=false
-                    for token in "${tokens[@]}"; do
+                    for token in ${tokens[@]+"${tokens[@]}"}; do
                         if [[ ! "$token" =~ ^[1-9][0-9]*$ || "${#token}" -gt 2 ]] || (( token > count )); then valid=false; fi
                     done
                     if [[ "$valid" != true ]]; then printf '  Enter listed numbers, all, none, or Enter.\n'; continue; fi
-                    for token in "${tokens[@]}"; do
-                        index=$((token-1))
-                        if [[ "${UI_SELECT_CHOICES[$index]}" == true ]]; then UI_SELECT_CHOICES[$index]=false; else UI_SELECT_CHOICES[$index]=true; fi
-                    done ;;
+                    for token in ${tokens[@]+"${tokens[@]}"}; do "$toggle" "$((token-1))"; done ;;
             esac
         fi
     done

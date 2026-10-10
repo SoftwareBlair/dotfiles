@@ -2,22 +2,6 @@
 
 # Probes never install tools, refresh privileged caches, or invoke Yarn/pnpm
 # shims (which could download a manager just to answer --version).
-tool_package() {
-    case "$PLATFORM:$1" in
-        arch:gh) printf github-cli ;;
-        macos:font) printf font-hack-nerd-font ;;
-        arch:font) printf ttf-hack-nerd ;;
-        *:autosuggestions) printf zsh-autosuggestions ;;
-        *:highlighting) printf zsh-syntax-highlighting ;;
-        fedora:go) printf golang ;;
-        debian:go) printf golang-go ;;
-        fedora:python|debian:python) printf python3 ;;
-        fedora:docker) printf moby-engine ;;
-        debian:docker) printf docker.io ;;
-        *) printf '%s' "$1" ;;
-    esac
-}
-
 native_tool_status() {
     local package installed candidate result
     package="$(tool_package "$1")"
@@ -91,7 +75,7 @@ managed_tool_present() {
 }
 
 probe_tool_status() {
-    local id="$1" command_name='' directory="${NVM_DIR:-$HOME/.nvm}" latest='' path
+    local id="$1" command_name='' plugin_package directory="${NVM_DIR:-$HOME/.nvm}" latest='' path
     TOOL_STATE=missing TOOL_VERSION='' TOOL_CACHED=false
     case "$id" in node|corepack|yarn|pnpm) ;; *) if native_tool_status "$id"; then return 0; fi ;; esac
     case "$id" in
@@ -131,8 +115,9 @@ probe_tool_status() {
             if command -v fc-list >/dev/null && fc-list : family 2>/dev/null | grep 'Hack Nerd Font' >/dev/null; then TOOL_STATE=unknown; fi
             return 0 ;;
         autosuggestions|highlighting)
+            plugin_package="$(tool_package "$id")"
             for path in /usr/share/zsh/plugins /usr/share /opt/homebrew/share /usr/local/share; do
-                if [[ "$id" == autosuggestions ]]; then path="$path/zsh-autosuggestions/zsh-autosuggestions.zsh"; else path="$path/zsh-syntax-highlighting/zsh-syntax-highlighting.zsh"; fi
+                path="$path/$plugin_package/$plugin_package.zsh"
                 if [[ -f "$path" ]]; then TOOL_STATE=unknown; return 0; fi
             done
             return 0 ;;

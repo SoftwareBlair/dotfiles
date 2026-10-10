@@ -48,8 +48,8 @@ at that confirmation cancels without changes.
 
 Within configuration sections, `Step X of Y` tracks the questions or files under
 review. Each prompt explains the choices and shows the default. Shell setup has
-two steps: handling the configuration links and choosing whether to create a
-personal `.zprofile`. Review & confirm has no step counter. Applying changes shows
+two steps: choosing whether to create a personal `.zprofile`, then handling the
+configuration links. Review & confirm has no step counter. Applying changes shows
 progress for each task. Downloads use an animation in interactive terminals;
 plain output shows labels instead.
 
@@ -216,6 +216,9 @@ preview. Declining leaves the configuration unchanged. If you approve, setup
 backs up the existing files and keeps unrelated keys. It recognizes `~/.gitconfig`, the XDG Git configuration and
 `GIT_CONFIG_GLOBAL` overrides.
 
+The final review groups planned Git settings into `.gitconfig` sections with
+colored values. Comments mark optional settings that will be left unchanged.
+
 Git details starts with three steps: name, email, and an optional editor command
 with no default. Enter keeps the
 existing editor setting. If you enter a command, setup asks whether to append
@@ -335,6 +338,11 @@ external fixture files stay unchanged when Zsh, XDG, NVM and Git paths are
 inherited from the environment.
 
 These checks do not run full installations on Fedora, Debian or macOS.
+
+To check empty-array handling in setup planning, package tracking and selectors,
+run `bash .scripts/check-bash-compat.sh`. Use a Bash 3.2 executable in place of
+`bash` to check compatibility with the version bundled with macOS. This check
+also uses a temporary home and mocks installation commands.
 
 ## License
 
