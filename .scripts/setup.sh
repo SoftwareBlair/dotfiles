@@ -6,23 +6,14 @@ SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 source "$SCRIPT_DIR/helpers.sh"
 source "$SCRIPT_DIR/linux.sh"
 source "$SCRIPT_DIR/state.sh"
+source "$SCRIPT_DIR/tools.sh"
 
 install_xcode_command_line_tools() {
     ui_section "Checking for Xcode Command Line Tools..."
     if xcode-select -p &>/dev/null; then
         printf '  %s\n' "Xcode Command Line Tools are already installed."
         
-        if [[ "${SETUP_PLANNED:-false}" != true ]]; then
-            ui_ask "Do you want to check for software updates?" "[y/N] default: no" \
-                'Install available macOS software updates.' \
-                'Skip macOS software updates.'
-            read -r answer
-            if [[ $answer = [Yy]* ]]; then
-                run_with_sudo softwareupdate -ia --verbose
-            else
-                printf '  %s\n' "Skipping software updates."
-            fi
-        fi
+
     else
         printf '  %s\n' "Xcode Command Line Tools are not installed. Installing now..."
         run_with_sudo xcode-select --install
@@ -85,22 +76,19 @@ plan_git_configuration() {
         'Ask for your name and email; configure Git defaults and back up existing config.' \
         'Skip Git configuration and keep your current settings.'
     read -r consent || return 1
-    if [[ ! "$consent" =~ ^[Yy]$ ]]; then show_git_summary; return 0; fi
-    ui_section 'Git details' 7
+    if [[ ! "$consent" =~ ^[Yy]$ ]]; then return 0; fi
+    ui_section 'Git details' 4
     ui_ask 'Git name'
     read -r GIT_PLAN_NAME || return 1
     ui_ask 'Git email'
     read -r GIT_PLAN_EMAIL || return 1
     [[ -n "$GIT_PLAN_NAME" && -n "$GIT_PLAN_EMAIL" ]] || { echo 'Git name and email are required.' >&2; return 1; }
-    plan_git_boolean GIT_PLAN_REBASE 'Use rebase when pulling?' \
-        'Set pull.rebase=true to replay your local commits on top of incoming commits.' \
-        'Set pull.rebase=false to use merge-based pulls.' || return 1
     GIT_PLAN_EDITOR=''
     GIT_PLAN_GPG_PROGRAM=''
     ui_ask 'Git editor command (optional)' '[no default; Enter keeps the current setting]'
     read -r GIT_PLAN_EDITOR || return 1
     if [[ -n "$GIT_PLAN_EDITOR" ]]; then
-        UI_TOTAL=$((UI_TOTAL + 1))
+        UI_TOTAL=0
         plan_git_boolean GIT_PLAN_EDITOR_WAIT 'Append --wait to the editor command?' \
             'Add --wait so a compatible editor waits until the commit message is closed.' \
             'Use the entered command as written; it must wait for editing to finish.' || return 1
@@ -109,13 +97,27 @@ plan_git_configuration() {
         editor_executable="${editor_executable##*/}"
         if [[ "$editor_executable" == zed ]]; then plan_zed_configuration || return 1; fi
     fi
-    plan_git_boolean GIT_PLAN_SIGN 'Sign commits by default?' \
-        'Set commit.gpgsign=true. A working signing key and signing program are required before committing.' \
-        'Set commit.gpgsign=false.' || return 1
+    ui_step 4 4 'Select Git settings'
+    UI_TOTAL=0
+    ui_item 'Selection' 'Selected settings are enabled (true); deselected settings are disabled (false).'
+    ui_item 'Defaults' 'All four settings start selected. Changes wait for final confirmation.'
+    local UI_SELECT_LABELS=('Rebase on pull' 'Sign commits' 'Prune tags' 'Reuse conflict resolutions')
+    local UI_SELECT_DETAILS=(
+        'pull.rebase: replay local commits on incoming commits'
+        'commit.gpgsign: requires a working signing key and program'
+        'fetch.pruneTags: with pruning enabled, delete tags absent from the remote'
+        'rerere.enabled: record and reuse matching conflict resolutions'
+    )
+    local UI_SELECT_CHOICES=(true true true true)
+    ui_multiselect || return 1
+    GIT_PLAN_REBASE="${UI_SELECT_CHOICES[0]}"
+    GIT_PLAN_SIGN="${UI_SELECT_CHOICES[1]}"
+    GIT_PLAN_PRUNE_TAGS="${UI_SELECT_CHOICES[2]}"
+    GIT_PLAN_RERERE="${UI_SELECT_CHOICES[3]}"
     if [[ "$GIT_PLAN_SIGN" == true ]]; then
         local signing_format signing_program
-        signing_format="$(git config --global --includes --get gpg.format || :)"
-        signing_program="$(git config --global --includes --get gpg.program || :)"
+        signing_format="$(command -v git >/dev/null && git config --global --includes --get gpg.format || :)"
+        signing_program="$(command -v git >/dev/null && git config --global --includes --get gpg.program || :)"
         if [[ -z "$signing_program" && ( -z "$signing_format" || "$signing_format" == openpgp ) ]]; then
             GIT_PLAN_GPG_PROGRAM="$(type -P gpg || :)"
             if [[ -z "$GIT_PLAN_GPG_PROGRAM" ]]; then
@@ -123,23 +125,13 @@ plan_git_configuration() {
             fi
         fi
     fi
-    plan_git_boolean GIT_PLAN_PRUNE_TAGS 'Prune tags when fetching with pruning enabled?' \
-        'Set fetch.pruneTags=true. With --prune or fetch.prune enabled, local tags absent from the remote can be deleted.' \
-        'Set fetch.pruneTags=false. Existing fetch.prune settings are kept.' || return 1
-    plan_git_boolean GIT_PLAN_RERERE 'Reuse recorded conflict resolutions?' \
-        'Set rerere.enabled=true so Git records resolutions and reuses them for matching conflicts.' \
-        'Set rerere.enabled=false.' || return 1
     GIT_PLAN_ENABLED=true
-    show_git_summary
 }
 
 plan_zed_configuration() {
     local directory="${XDG_CONFIG_HOME:-$HOME/.config}/zed" index
     ZED_PLAN_TARGETS=("$directory/settings.json" "$directory/themes/houston.json")
     ZED_PLAN_SOURCES=("$DOTFILES_DIR/.config/zed/settings.json" "$DOTFILES_DIR/.config/zed/themes/houston.json")
-    ui_item 'Zed directory' "$directory"
-    for index in 0 1; do ui_symlink "${ZED_PLAN_TARGETS[$index]}" "${ZED_PLAN_SOURCES[$index]}"; done
-    UI_TOTAL=$((UI_TOTAL + 1))
     plan_git_boolean ZED_PLAN_ENABLED 'Link the repo Zed settings and Houston theme?' \
         'Back up existing settings and theme files, then link these repo files after final confirmation. Zed itself is not installed.' \
         'Keep existing Zed settings and themes unchanged.' || return 1
@@ -182,10 +174,16 @@ plan_git_boolean() {
 
 show_existing_git_configuration() {
     local file key value
+    local UI_LABEL_WIDTH=0
+    ui_columns 'Existing Git configuration' 'init.defaultBranch' 'Preview unavailable'
     ui_item 'Existing Git configuration' 'Identity and common global settings'
     for file in "${GIT_PLAN_FILES[@]}"; do
         [[ ! -e "$file" ]] || ui_item 'File' "$file"
     done
+    if ! command -v git >/dev/null 2>&1; then
+        ui_item 'Preview unavailable' 'Git will be installed with prerequisites after confirmation.'
+        return
+    fi
     # Never print the complete config: URLs, headers and custom keys may contain
     # credentials. Resolve includes without repeating paths beside each value.
     for key in user.name user.email init.defaultBranch pull.rebase pull.ff \
@@ -200,6 +198,9 @@ show_existing_git_configuration() {
 }
 
 show_git_choices() {
+    local UI_LABEL_WIDTH="${UI_LABEL_WIDTH:-0}" UI_LINK_NAME_WIDTH="${UI_LINK_NAME_WIDTH:-0}"
+    ui_columns 'fetch.pruneTags' 'Zed configuration' 'Overwrite without backup'
+    ui_symlink_columns "${ZED_PLAN_TARGETS[@]}"
     ui_value 'Identity' "$GIT_PLAN_NAME <$GIT_PLAN_EMAIL>"
     if [[ "$GIT_PLAN_REBASE" == true ]]; then
         ui_value 'Pull behavior' 'Enable rebase'
@@ -214,20 +215,12 @@ show_git_choices() {
     ui_value 'Backup' 'Existing Git configuration, if present'
     if [[ "$ZED_PLAN_ENABLED" == true ]]; then
         local index
+        ui_value 'Zed directory' "${ZED_PLAN_TARGETS[0]%/*}"
         for index in 0 1; do
             ui_link_action "${ZED_PLAN_ACTIONS[$index]}" "${ZED_PLAN_TARGETS[$index]}" "${ZED_PLAN_SOURCES[$index]}"
         done
     elif [[ ${#ZED_PLAN_TARGETS[@]} -gt 0 ]]; then
         ui_value 'Zed configuration' 'Keep unchanged'
-    fi
-}
-
-show_git_summary() {
-    ui_summary 'Git settings'
-    if [[ "$GIT_PLAN_ENABLED" == true ]]; then
-        show_git_choices
-    else
-        ui_value 'Keep' 'Current Git settings'
     fi
 }
 
@@ -342,9 +335,11 @@ install_eza() {
     printf '\n'
 }
 
-show_link_summary() {
+show_link_choices() {
     local index
-    ui_summary 'Shell configuration'
+    local UI_LABEL_WIDTH="${UI_LABEL_WIDTH:-0}" UI_LINK_NAME_WIDTH="${UI_LINK_NAME_WIDTH:-0}"
+    ui_columns 'Overwrite without backup' 'Keep unchanged'
+    ui_symlink_columns "${LINK_PLAN_TARGETS[@]}"
     for ((index=0; index<${#LINK_PLAN_TARGETS[@]}; index++)); do
         ui_link_action "${LINK_PLAN_ACTIONS[$index]}" "${LINK_PLAN_TARGETS[$index]}" "${LINK_PLAN_SOURCES[$index]}"
     done
@@ -394,71 +389,29 @@ symlink_dotfiles() {
 }
 
 install_zsh_plugins() {
-    # https://github.com/zsh-users/zsh-autosuggestions
-    ui_section "Checking for zsh-autosuggestions..."
-    if [ -d $(brew --prefix)/share/zsh-autosuggestions ]; then
-        printf '  %s\n' "zsh-autosuggestions is already installed."
-
-        if [[ "${SETUP_PLANNED:-false}" != true ]]; then
-            ui_ask "Do you want to update zsh-autosuggestions?" "[y/N] default: no" \
-                'Request an upgrade for the existing zsh-autosuggestions installation.' \
-                'Skip this upgrade and keep the existing installation.'
-            read -r update_zsh_autosuggestions
-        fi
-        if [[ $update_zsh_autosuggestions = [Yy]* ]]; then
-            printf '  %s\n' "Updating zsh-autosuggestions..."
-            brew upgrade zsh-autosuggestions
+    local tool package path flag choice prefix
+    prefix="$(brew --prefix)"
+    for tool in autosuggestions highlighting z; do
+        tool_requested "$tool" || continue
+        case "$tool" in
+            autosuggestions) package=zsh-autosuggestions; path="$prefix/share/$package"; flag=update_zsh_autosuggestions ;;
+            highlighting) package=zsh-syntax-highlighting; path="$prefix/share/$package"; flag=update_zsh_syntax_highlighting ;;
+            z) package=z; path="$prefix/etc/profile.d/z.sh"; flag=update_z ;;
+        esac
+        ui_section "Checking for $package..."
+        if [[ -e "$path" ]]; then
+            choice="${!flag}"
+            if [[ "${SETUP_PLANNED:-false}" != true ]]; then
+                ui_ask "Update $package?" '[y/N] default: no' \
+                    'Request an upgrade of this plugin.' 'Keep the installed version.'
+                read -r choice || return 1
+            fi
+            if [[ "$choice" =~ ^[Yy]$ ]]; then brew upgrade "$package"
+            else ui_item 'Keep' "$package"; fi
         else
-            printf '  %s\n' "Skipping zsh-autosuggestions update."
+            brew install "$package"
         fi
-    else
-        printf '  %s\n' "zsh-autosuggestions is not installed. Installing now..."
-        brew install zsh-autosuggestions
-    fi
-
-    # https://github.com/zsh-users/zsh-syntax-highlighting
-    ui_section "Checking for zsh-syntax-highlighting..."
-    if [ -d $(brew --prefix)/share/zsh-syntax-highlighting ]; then
-        printf '  %s\n' "zsh-syntax-highlighting is already installed."
-
-        if [[ "${SETUP_PLANNED:-false}" != true ]]; then
-            ui_ask "Do you want to update zsh-syntax-highlighting?" "[y/N] default: no" \
-                'Request an upgrade for the existing zsh-syntax-highlighting installation.' \
-                'Skip this upgrade and keep the existing installation.'
-            read -r update_zsh_syntax_highlighting
-        fi
-        if [[ $update_zsh_syntax_highlighting = [Yy]* ]]; then
-            printf '  %s\n' "Updating zsh-syntax-highlighting..."
-            brew upgrade zsh-syntax-highlighting
-        else
-            printf '  %s\n' "Skipping zsh-syntax-highlighting update."
-        fi
-    else
-        printf '  %s\n' "zsh-syntax-highlighting is not installed. Installing now..."
-        brew install zsh-syntax-highlighting
-    fi
-
-    # https://github.com/rupa/z
-    ui_section "Checking for z..."
-    if [ -f $(brew --prefix)/etc/profile.d/z.sh ]; then
-        printf '  %s\n' "z is already installed."
-
-        if [[ "${SETUP_PLANNED:-false}" != true ]]; then
-            ui_ask "Do you want to update z?" "[y/N] default: no" \
-                'Request an upgrade for the existing z installation.' \
-                'Skip this upgrade and keep the existing installation.'
-            read -r update_z
-        fi
-        if [[ $update_z = [Yy]* ]]; then
-            printf '  %s\n' "Updating z..."
-            brew upgrade z
-        else
-            printf '  %s\n' "Skipping z update."
-        fi
-    else
-        printf '  %s\n' "z is not installed. Installing now..."
-        brew install z
-    fi
+    done
 }
 
 # https://github.com/nvm-sh/nvm
@@ -484,7 +437,7 @@ install_nvm() {
     for directory in "$NVM_DIR"/versions/node/*; do
         [[ ! -d "$directory" ]] || before_versions+=("$directory")
     done
-    if [[ "$(nvm version default)" == N/A ]]; then
+    if [[ "$(nvm version default)" == N/A ]] || { [[ "${TOOL_SELECTION_SET:-false}" == true ]] && tool_index node && [[ "${TOOL_STATES[$TOOL_INDEX]}" == update ]] && tool_selected node; }; then
         if nvm install --lts; then node_status=0; else node_status=$?; fi
         for directory in "$NVM_DIR"/versions/node/*; do
             [[ -d "$directory" ]] || continue
@@ -508,12 +461,20 @@ install_nvm() {
     # selected NVM version and provision both managers without editing a project.
     (
         cd "$HOME"
-        if ! npm list --global --depth=0 corepack >/dev/null 2>&1; then new_corepack=true; fi
-        ui_download 'Corepack' npm install --global corepack@latest
-        if [[ "$new_corepack" == true ]]; then track_install corepack "$NVM_BIN"; fi
-        corepack enable --install-directory "$NVM_BIN" yarn pnpm
-        ui_download 'Yarn stable' corepack install --global yarn@stable
-        ui_download 'pnpm latest' corepack install --global pnpm@latest
+        if tool_selected corepack && ! npm list --global --depth=0 corepack >/dev/null 2>&1; then new_corepack=true; fi
+        if tool_requested corepack || [[ "$new_corepack" == true ]]; then
+            ui_download 'Corepack' npm install --global corepack@latest
+            if [[ "$new_corepack" == true ]]; then track_install corepack "$NVM_BIN"; fi
+        fi
+        local manager
+        for manager in yarn pnpm; do
+            tool_selected "$manager" || continue
+            corepack enable --install-directory "$NVM_BIN" "$manager"
+            if tool_requested "$manager"; then
+                if [[ "$manager" == yarn ]]; then ui_download 'Yarn stable' corepack install --global yarn@stable
+                else ui_download 'pnpm latest' corepack install --global pnpm@latest; fi
+            fi
+        done
     )
     for directory in "${new_versions[@]}"; do track_tree node "$directory"; done
     if [[ "$new_nvm" == true ]]; then track_tree nvm_files "$NVM_DIR"; fi
@@ -531,43 +492,171 @@ Run --dry-run to walk through the choices without modifying your machine.
 HELP
 }
 
+tool_selected() {
+    [[ "${TOOL_SELECTION_SET:-false}" != true ]] && return 0
+    local index
+    for ((index=0; index<${#TOOL_IDS[@]}; index++)); do
+        if [[ "${TOOL_IDS[$index]}" == "$1" ]]; then [[ "${TOOL_CHOICES[$index]}" == true ]]; return; fi
+    done
+    return 1
+}
+
+show_tool_choices() {
+    if [[ "$PLATFORM" == macos ]]; then
+        ui_value 'Required' 'Xcode Command Line Tools, Homebrew' "$UI_SUCCESS"
+    else
+        ui_value 'Required' 'Zsh, Git, curl, CA certificates' "$UI_SUCCESS"
+    fi
+    local index selected=false
+    for ((index=0; index<${#TOOL_IDS[@]}; index++)); do
+        if [[ "${TOOL_CHOICES[$index]}" == true ]]; then
+            local action='Install'
+            case "${TOOL_STATES[$index]}" in current) action='Reuse' ;; update) action='Update' ;; unknown) action='Install / update if possible' ;; esac
+            ui_value "$action" "${TOOL_LABELS[$index]}"
+            selected=true
+        fi
+    done
+    [[ "$selected" == true ]] || ui_value 'Optional tools' 'None selected'
+}
+
+check_prerequisites() {
+    local ids=(zsh git curl ca-certificates)
+    local labels=('Zsh' 'Git' 'curl' 'CA certificates')
+    local index installed state
+    local states=() UI_TOOL_NAME_WIDTH=0 UI_TOOL_VERSION_WIDTH=0
+    if [[ "$PLATFORM" == macos ]]; then
+        ids=(xcode homebrew)
+        labels=('Xcode Command Line Tools' 'Homebrew')
+    fi
+    ui_section 'Prerequisites'
+    ui_item 'Required' 'Missing prerequisites will be installed after final confirmation.'
+    ui_value 'Read only' 'Nothing is installed or changed during these checks.' "$UI_SUCCESS"
+    printf '\n'
+    ui_scan_progress 0 "${#ids[@]}"
+    for ((index=0; index<${#ids[@]}; index++)); do
+        if (( ${#labels[$index]} > UI_TOOL_NAME_WIDTH )); then UI_TOOL_NAME_WIDTH="${#labels[$index]}"; fi
+        installed=false
+        case "${ids[$index]}" in
+            xcode) if xcode-select -p >/dev/null 2>&1; then installed=true; fi ;;
+            homebrew) if command -v brew >/dev/null 2>&1; then installed=true; fi ;;
+            *) if package_installed "${ids[$index]}"; then installed=true; fi ;;
+        esac
+        state=missing
+        if [[ "$installed" == true ]]; then
+            state=unknown
+            if [[ "$PLATFORM" != macos ]] && native_tool_status "${ids[$index]}"; then state="$TOOL_STATE"; fi
+        fi
+        states+=("$state")
+        ui_scan_progress "$((index+1))" "${#ids[@]}"
+    done
+    for ((index=0; index<${#ids[@]}; index++)); do
+        ui_tool_result "${labels[$index]}" "$(installation_status_text "${states[$index]}")" "$(ui_installation_color "${states[$index]}")"
+    done
+}
+
+plan_tools() {
+    TOOL_SELECTION_SET=true
+    TOOL_IDS=(gh starship eza font autosuggestions highlighting z go python node corepack yarn pnpm bun)
+    TOOL_LABELS=('GitHub CLI' 'Starship' 'eza' 'Hack Nerd Font' 'Zsh autosuggestions' \
+        'Zsh syntax highlighting' 'z directory jumping' 'Go' 'Python + pip' \
+        'Node LTS via NVM' 'Corepack (requires Node)' 'Yarn (requires Corepack + Node)' 'pnpm (requires Corepack + Node)' 'Bun')
+    if [[ "$PLATFORM" != macos ]]; then TOOL_IDS+=(docker); TOOL_LABELS+=('Docker engine + CLI'); fi
+    TOOL_CHOICES=() TOOL_STATES=() TOOL_VERSIONS=() TOOL_CACHE_FLAGS=()
+    local index option answer token valid mark status
+    local TOOL_SELECTABLE_INDICES=()
+    local UI_TOOL_NAME_WIDTH=0 UI_TOOL_VERSION_WIDTH=0
+    local tokens=()
+    check_prerequisites
+    ui_section 'Tool availability'
+    ui_item 'Versions' 'Installed versions and available updates before you choose tools.'
+    ui_value 'Read only' 'Nothing is installed or changed during these checks.' "$UI_SUCCESS"
+    printf '\n'
+    ui_scan_progress 0 "${#TOOL_IDS[@]}"
+    for ((index=0; index<${#TOOL_IDS[@]}; index++)); do
+        probe_tool_status "${TOOL_IDS[$index]}"
+        TOOL_STATES+=("$TOOL_STATE") TOOL_VERSIONS+=("$TOOL_VERSION") TOOL_CACHE_FLAGS+=("$TOOL_CACHED")
+        if (( ${#TOOL_LABELS[$index]} > UI_TOOL_NAME_WIDTH )); then UI_TOOL_NAME_WIDTH="${#TOOL_LABELS[$index]}"; fi
+        if (( ${#TOOL_VERSION} > UI_TOOL_VERSION_WIDTH )); then UI_TOOL_VERSION_WIDTH="${#TOOL_VERSION}"; fi
+        ui_scan_progress "$((index+1))" "${#TOOL_IDS[@]}"
+        if [[ "$TOOL_STATE" == missing ]]; then TOOL_CHOICES+=(true); else TOOL_CHOICES+=(false); fi
+    done
+    for ((index=0; index<${#TOOL_IDS[@]}; index++)); do
+        status="$(installation_status_text "${TOOL_STATES[$index]}")"
+        [[ "${TOOL_CACHE_FLAGS[$index]}" != true ]] || status="$status (cached)"
+        ui_tool_result "${TOOL_LABELS[$index]}" "$status" "$(ui_installation_color "${TOOL_STATES[$index]}")" "${TOOL_VERSIONS[$index]}"
+    done
+    ui_done 'Tool checks complete. Review the results and choose what to install below.'
+    # A missing manager needs Node and Corepack even if those are already present.
+    select_tool_dependencies
+    tool_selection_indices
+    ui_section 'Tools to install' 1
+    ui_step 1 1 'Select tools'
+    ui_value 'Required prerequisites' "$(if [[ "$PLATFORM" == macos ]]; then printf '%s' 'Xcode Command Line Tools, Homebrew'; else printf '%s' 'Zsh, Git, curl, CA certificates'; fi)" "$UI_SUCCESS"
+    printf '    Always included: missing prerequisites are installed; existing ones are reused.\n\n'
+    ui_item 'Selection' 'Missing tools start selected. Updates and unavailable update checks are optional.'
+    printf '    Deselected tools are kept as they are.\n\n'
+    ui_item 'Up to date' 'Hidden from this list; reused automatically when needed as dependencies.'
+    printf '\n'
+    ui_item 'Dependencies' 'Yarn/pnpm require Corepack; Corepack requires Node.'
+    printf '    Dependencies are selected automatically. Deselecting one clears dependent tools.\n'
+    if [[ "$PLATFORM" != macos ]]; then printf '    Bun is independent; its Linux installer needs unzip, installed if missing.\n'; fi
+    printf '\n'
+    ui_item 'Update checks' 'Use cached package metadata; unavailable checks are labelled.'
+    printf '\n'
+    ui_item 'Confirmation' 'Nothing is installed until you approve the final review.'
+    if (( ${#TOOL_SELECTABLE_INDICES[@]} == 0 )); then
+        ui_done 'All optional tools are up to date. No tool selections needed.'
+        return 0
+    fi
+    if [[ -t 0 && -t 1 && "${TERM:-dumb}" != dumb ]]; then
+        ui_tool_selector || return 1
+        return
+    fi
+    printf '  Enter numbers separated by spaces or commas to toggle selections.\n'
+    printf '  all selects listed tools; none clears optional tools; Enter accepts the list.\n'
+    ui_tool_columns
+    while :; do
+        for ((option=0; option<${#TOOL_SELECTABLE_INDICES[@]}; option++)); do
+            index="${TOOL_SELECTABLE_INDICES[$option]}"
+            mark=' '
+            [[ "${TOOL_CHOICES[$index]}" != true ]] || mark=x
+            ui_tool_option "$index" "$mark" "$((option+1))"
+        done
+        printf '  > '
+        read -r answer || return 1
+        case "$answer" in
+            '') break ;;
+            all|none)
+                select_all_tools "$answer" ;;
+            *)
+                answer="${answer//,/ }"
+                read -r -a tokens <<< "$answer"
+                valid=true
+                [[ ${#tokens[@]} -gt 0 ]] || valid=false
+                for token in "${tokens[@]}"; do
+                    if [[ ! "$token" =~ ^[1-9][0-9]*$ || ${#token} -gt 2 ]] || (( token > ${#TOOL_SELECTABLE_INDICES[@]} )); then valid=false; fi
+                done
+                if [[ "$valid" != true ]]; then printf '  Enter listed numbers, all, none, or Enter to continue.\n'; continue; fi
+                for token in "${tokens[@]}"; do
+                    index="${TOOL_SELECTABLE_INDICES[$((token-1))]}"
+                    toggle_tool "$index"
+                done ;;
+        esac
+    done
+}
+
 print_setup_preview() {
+    local UI_LABEL_WIDTH="${UI_LABEL_WIDTH:-0}"
+    ui_columns 'Install / update if possible'
     ui_item 'Platform' "$PLATFORM"
     ui_item 'Repository' "$DOTFILES_DIR"
     ui_section 'Tools to install'
-    if [[ "$PLATFORM" == macos ]]; then
-        ui_value 'Prerequisites' 'Xcode Command Line Tools, Homebrew'
-    else
-        ui_value 'Prerequisites' 'Zsh, Git, curl, CA certificates'
-        if [[ "$PLATFORM" == fedora || "$PLATFORM" == debian ]]; then
-            ui_value 'Font utilities' 'fontconfig, unzip'
-        fi
-    fi
-    ui_value 'Terminal' 'GitHub CLI, Starship, eza, Hack Nerd Font'
-    ui_value 'Zsh plugins' 'Autosuggestions, syntax highlighting, z'
-    ui_value 'Runtimes' 'Go, Python, NVM, default Node LTS'
-    ui_value 'Node packages' 'Corepack, Yarn stable, pnpm latest'
-    if [[ "$PLATFORM" != macos ]]; then
-        ui_value 'Python tools' 'pip'
-        [[ "$PLATFORM" != debian ]] || ui_value 'Python tools' 'venv'
-        ui_value 'Containers' 'Docker engine and CLI'
-        ui_value 'Docker service' 'Start separately after setup'
-    fi
-    ui_value 'System update' "${SYSTEM_UPDATE_LABEL:-Skip full system update}"
-    if [[ "$PLATFORM" == debian ]]; then
-        ui_value 'APT sources' 'GitHub CLI repository; eza repository if no native package is available'
-    fi
-    if [[ "$PLATFORM" == fedora || "$PLATFORM" == debian ]]; then
-        ui_value 'Font download' 'Hack Nerd Font v3.5.1 in your user fonts directory'
-    fi
-    ui_section 'Configuration targets'
-    ui_item 'Zsh directory' "${ZDOTDIR:-$HOME}"
-    ui_symlink "${ZDOTDIR:-$HOME}/.zshrc" "$DOTFILES_DIR/.zshrc"
-    ui_symlink "${ZDOTDIR:-$HOME}/.zshenv" "$DOTFILES_DIR/.zshenv"
+    show_tool_choices
 }
 
 collect_setup_choices() {
     local requested="$1" target source choice='' index tool_steps=0 config_steps=0
+    local UI_LABEL_WIDTH=0 UI_LINK_NAME_WIDTH=0
     SETUP_PLANNED=false
     GIT_PLAN_ENABLED=false
     LINK_PLAN_TARGETS=()
@@ -575,8 +664,6 @@ collect_setup_choices() {
     LINK_PLAN_SOURCES=()
     PROFILE_PLAN=skip
     PROFILE_TARGET="${ZDOTDIR:-$HOME}/.zprofile"
-    SYSTEM_UPDATE=false
-    SYSTEM_UPDATE_LABEL="Skip full system update"
     answer=n
     update_brew=n
     update_hack_nerd_font=n
@@ -585,14 +672,24 @@ collect_setup_choices() {
     update_zsh_autosuggestions=n
     update_zsh_syntax_highlighting=n
     update_z=n
+    TOOL_SELECTION_SET=false
+    case "$requested" in full|install_dependencies) plan_tools || return 1 ;; esac
+    if [[ "$TOOL_SELECTION_SET" == true && "$PLATFORM" == macos ]]; then
+        tool_requested starship && update_starship=y
+        tool_requested eza && update_eza=y
+        tool_requested font && update_hack_nerd_font=y
+        tool_requested autosuggestions && update_zsh_autosuggestions=y
+        tool_requested highlighting && update_zsh_syntax_highlighting=y
+        tool_requested z && update_z=y
+    fi
     if [[ "$PLATFORM" == macos ]]; then
         case "$requested" in
-            full|install_dependencies) tool_steps=1 ;;
+            full|install_dependencies) tool_steps=0 ;;
             install_homebrew|install_starship|install_eza|install_zsh_plugins|install_hack_nerd_font) tool_steps=1 ;;
         esac
         if (( tool_steps > 0 )); then ui_section 'macOS options' "$tool_steps"; fi
         case "$requested" in
-            full|install_dependencies|install_homebrew|install_starship|install_eza|install_zsh_plugins|install_hack_nerd_font)
+            install_homebrew|install_starship|install_eza|install_zsh_plugins|install_hack_nerd_font)
                 ui_ask 'Update existing Homebrew tools used by this step?' '[y/N] default: no' \
                     'Refresh Homebrew and request upgrades for existing tools handled by this step.' \
                     'Skip optional Homebrew refresh and tool upgrades; missing tools are still installed.'
@@ -607,11 +704,6 @@ collect_setup_choices() {
                     update_z=y
                 fi ;;
         esac
-        if (( tool_steps > 0 )); then
-            ui_summary 'macOS options'
-            if [[ "$update_brew" == y ]]; then ui_item 'Homebrew' 'Refresh and request selected tool upgrades'
-            else ui_item 'Homebrew' 'Skip optional refresh and tool upgrades'; fi
-        fi
     fi
     case "$requested" in
         uninstall|revert_setup) ui_section 'Configuration and backups'
@@ -625,6 +717,8 @@ collect_setup_choices() {
         full|symlink_dotfiles)
             local targets=("${ZDOTDIR:-$HOME}/.zshrc" "${ZDOTDIR:-$HOME}/.zshenv")
             local sources=("$DOTFILES_DIR/.zshrc" "$DOTFILES_DIR/.zshenv")
+            ui_columns 'Overwrite without backup' 'Personal profile'
+            ui_symlink_columns "${targets[@]}"
             ui_section 'Shell configuration' 2
             ui_step 1 2 'Link configuration files'
             UI_STEP=1
@@ -660,37 +754,25 @@ collect_setup_choices() {
             done
             UI_TOTAL=2 UI_STEP=1
             plan_zprofile || return 1
-            show_link_summary
-            if [[ "$PROFILE_PLAN" == keep ]]; then ui_item 'Personal profile' "Keep $PROFILE_TARGET unchanged"
-            else ui_item 'Personal profile' "$PROFILE_PLAN: $PROFILE_TARGET (regular file, no symlink)"; fi ;;
+            ;;
     esac
-    case "$requested" in
-        full|install_dependencies|install_github_cli|install_eza|install_zsh_plugins|install_hack_nerd_font|install_xcode_command_line_tools)
-            ui_section 'System update' 1
-            ui_ask 'Update installed system software before setup?' '[y/N] default: skip' \
-                'Run the platform system update before installing the selected tools.' \
-                'Skip the full system update; required packages and dependencies may still be installed or updated.'
-            read -r choice || return 1
-            if [[ "$choice" =~ ^[Yy]$ ]]; then SYSTEM_UPDATE=true; SYSTEM_UPDATE_LABEL='Run system update before installation'; fi
-            if [[ "$PLATFORM" == arch && "$SYSTEM_UPDATE" == false ]]; then
-                ui_item 'Arch packages' 'Use existing repository metadata; retry with updates enabled if packages are unavailable.'
-            fi
-            ui_summary 'System update'
-            ui_item 'Choice' "$SYSTEM_UPDATE_LABEL" ;;
-    esac
+
 }
 
 show_setup_choices() {
     local requested="$1" index
+    local UI_LABEL_WIDTH=0 UI_LINK_NAME_WIDTH=0
+    ui_columns 'Update Homebrew tools' 'Overwrite without backup' 'Install / update if possible'
+    ui_symlink_columns "${LINK_PLAN_TARGETS[@]}" "${ZED_PLAN_TARGETS[@]}"
     ui_section 'Review & confirm'
     if [[ "$requested" == full ]]; then
         print_setup_preview
     else
         ui_item 'Platform' "$PLATFORM"
         ui_item 'Task' "${requested//_/ }"
+        if [[ "$requested" == install_dependencies ]]; then show_tool_choices; fi
     fi
     ui_section 'Selected actions'
-    ui_item 'System update' "$SYSTEM_UPDATE_LABEL"
     if [[ "$PLATFORM" == macos && "$requested" != uninstall && "$requested" != revert_setup ]]; then
         ui_item 'Update Homebrew tools' "$update_brew"
 
@@ -716,9 +798,7 @@ show_setup_choices() {
         fi
         ui_item 'Keep' 'Checkout, unrelated configuration and pre-existing packages'
     fi
-    for ((index=0; index<${#LINK_PLAN_TARGETS[@]}; index++)); do
-        ui_link_action "${LINK_PLAN_ACTIONS[$index]}" "${LINK_PLAN_TARGETS[$index]}" "${LINK_PLAN_SOURCES[$index]}"
-    done
+    show_link_choices
     if [[ "$requested" == full || "$requested" == symlink_dotfiles ]]; then
         if [[ "$PROFILE_PLAN" == keep ]]; then
             ui_item 'Personal profile' "Keep $PROFILE_TARGET unchanged"
@@ -726,6 +806,12 @@ show_setup_choices() {
             ui_item 'Personal profile' "$PROFILE_PLAN: $PROFILE_TARGET (regular file, no symlink)"
         fi
     fi
+}
+
+show_setup_troubleshooting() {
+    local advice='If setup or installed tools have issues, update your system and retry setup.'
+    if [[ "$PLATFORM" == arch ]]; then advice="$advice On Arch, run sudo pacman -Syu."; fi
+    ui_value 'Troubleshooting' "$advice" "$UI_PROGRESS"
 }
 
 main() {
@@ -764,7 +850,6 @@ main() {
         printf 'Choose your options, review the plan, then confirm to apply.\n'
         printf 'Your answers build the plan. Changes start only after the final confirmation.\n'
     fi
-    ui_section 'Choose options'
     collect_setup_choices "$requested" || { ui_done 'Canceled. No changes made.'; return 0; }
     show_setup_choices "$requested"
     local proceed=''
@@ -798,10 +883,12 @@ main() {
         *) ui_step 1 1 "${requested//_/ }" ;;
     esac
     (
-    apply_system_update
+    if [[ "$requested" != uninstall && "$requested" != revert_setup ]]; then
+        trap 'result=$?; if (( result != 0 )); then show_setup_troubleshooting; fi' EXIT
+    fi
     case "$requested" in
         full|install_*) begin_install_tracking
-            trap finish_install_tracking EXIT ;;
+            trap 'result=$?; finish_install_tracking; if (( result != 0 )); then show_setup_troubleshooting; fi' EXIT ;;
     esac
     if [[ "${1:-}" == -c ]]; then
         [[ $# == 2 ]] || { usage; return 1; }
@@ -810,7 +897,9 @@ main() {
                 revert_setup
                 ui_step 2 2 'Apply package removal choices'
                 remove_tracked_packages ;;
-            configure_git|symlink_dotfiles|install_nvm|install_dependencies|install_github_cli) "$2" ;;
+            configure_git|symlink_dotfiles|install_nvm|install_github_cli) "$2" ;;
+            install_dependencies) install_dependencies
+                if tool_selected node; then install_nvm; fi ;;
             install_starship|install_eza|install_zsh_plugins|install_hack_nerd_font)
                 if [[ "$PLATFORM" == macos ]]; then
                     "$2"
@@ -834,8 +923,8 @@ main() {
         configure_git
         ui_step 3 4 'Link shell configuration'
         symlink_dotfiles
-        ui_step 4 4 'Set up Node, Yarn and pnpm'
-        install_nvm
+        ui_step 4 4 'Set up selected Node tools'
+        if tool_selected node; then install_nvm; else ui_item 'Skipped' 'Node, Corepack, Yarn and pnpm'; fi
     else
         usage
         return 1
@@ -845,6 +934,7 @@ main() {
         ui_done 'Revert complete. Open a new terminal.'
     else
         ui_done 'Setup complete. Open a new Zsh terminal to load the configuration.'
+        show_setup_troubleshooting
     fi
 }
 

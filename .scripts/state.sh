@@ -36,12 +36,28 @@ begin_install_tracking() {
     local packages=() package
     TRACK_MISSING_PACKAGES=()
     case "$PLATFORM" in
-        macos) packages=(go python gh starship eza zsh-autosuggestions zsh-syntax-highlighting z font-hack-nerd-font) ;;
-        arch) packages=(zsh git curl ca-certificates github-cli starship eza zsh-autosuggestions zsh-syntax-highlighting ttf-hack-nerd docker go python python-pip) ;;
+        macos) packages=(go python gh starship eza zsh-autosuggestions zsh-syntax-highlighting z font-hack-nerd-font bun) ;;
+        arch) packages=(zsh git curl ca-certificates github-cli starship eza zsh-autosuggestions zsh-syntax-highlighting ttf-hack-nerd docker go python python-pip unzip) ;;
         fedora) packages=(zsh git curl ca-certificates gh zsh-autosuggestions zsh-syntax-highlighting fontconfig unzip moby-engine docker-cli golang python3 python3-pip eza) ;;
         debian) packages=(zsh git curl ca-certificates zsh-autosuggestions zsh-syntax-highlighting fontconfig unzip docker.io docker-cli golang-go python3 python3-pip python3-venv gh eza gpg) ;;
     esac
     for package in "${packages[@]}"; do
+        if [[ "${TOOL_SELECTION_SET:-false}" == true ]]; then
+            case "$package" in
+                gh|github-cli) tool_selected gh || continue ;;
+                starship) tool_selected starship || continue ;;
+                eza|gpg) tool_selected eza || continue ;;
+                zsh-autosuggestions) tool_selected autosuggestions || continue ;;
+                zsh-syntax-highlighting) tool_selected highlighting || continue ;;
+                z) tool_selected z || continue ;;
+                bun) tool_selected bun || continue ;;
+                unzip) tool_selected font || tool_selected bun || continue ;;
+                font-hack-nerd-font|ttf-hack-nerd|fontconfig) tool_selected font || continue ;;
+                go|golang|golang-go) tool_selected go || continue ;;
+                python|python3|python-pip|python3-pip|python3-venv) tool_selected python || continue ;;
+                docker|docker.io|docker-cli|moby-engine) tool_selected docker || continue ;;
+            esac
+        fi
         if ! package_installed "$package"; then
             TRACK_MISSING_PACKAGES+=("$package")
         fi
@@ -117,6 +133,8 @@ forget_install() {
 }
 
 plan_package_removal() {
+    local UI_LABEL_WIDTH=0
+    ui_columns 'Changed installation'
     setup_state_file
     UNINSTALL_PACKAGES=false
     UNINSTALL_KINDS=()
@@ -131,15 +149,11 @@ plan_package_removal() {
         'Revert configuration only; keep installed packages and runtimes.'
     read -r choice || return 1
     if [[ ! "$choice" =~ ^[Yy]$ ]]; then
-        ui_summary 'Packages and runtimes'
-        ui_item 'Keep' 'All installed packages and runtimes'
         return 0
     fi
     UNINSTALL_PACKAGES=true
     if [[ ! -f "$SETUP_STATE_FILE" ]]; then
         echo 'No recorded installations found; pre-existing packages will be kept.'
-        ui_summary 'Packages and runtimes'
-        ui_item 'Keep' 'No recorded installations to remove'
         return 0
     fi
     while IFS=$'\t' read -r kind value; do
@@ -236,10 +250,7 @@ plan_package_removal() {
             done
         fi
     done
-    ui_summary 'Packages and runtimes'
-    for ((index=0; index<${#UNINSTALL_VALUES[@]}; index++)); do
-        ui_item "${UNINSTALL_PACKAGE_ACTIONS[$index]}" "${UNINSTALL_VALUES[$index]}"
-    done
+
 }
 
 nvm_has_versions() {

@@ -22,64 +22,113 @@ detect_platform() {
     return 1
 }
 
-# Do not refresh Arch metadata without a complete, explicitly selected upgrade.
+# Do not refresh Arch metadata without a complete system upgrade.
 install_arch_packages() {
     run_with_sudo pacman -S --needed "$@"
 }
 
-apply_system_update() {
-    [[ "${SYSTEM_UPDATE:-false}" == true ]] || return 0
-    ui_section 'System update'
-    ui_step 1 1 'Update installed system software'
-    case "$PLATFORM" in
-        arch) run_with_sudo pacman -Syu ;;
-        fedora) run_with_sudo dnf upgrade --refresh ;;
-        debian) run_with_sudo apt-get update
-            run_with_sudo apt-get upgrade ;;
-        macos) run_with_sudo softwareupdate -ia --verbose ;;
-    esac
+# Partial selections install only mandatory prerequisites and selected groups.
+install_dependencies() {
+    local prerequisites=() package
+    if [[ "$PLATFORM" == macos ]]; then
+        install_xcode_command_line_tools
+        install_homebrew
+    else
+        for package in zsh git curl ca-certificates; do
+            if ! package_installed "$package"; then prerequisites+=("$package"); fi
+        done
+        if (( ${#prerequisites[@]} > 0 )); then
+            case "$PLATFORM" in
+                arch) install_arch_packages "${prerequisites[@]}" ;;
+                fedora) run_with_sudo dnf install "${prerequisites[@]}" ;;
+                debian) run_with_sudo apt-get update
+                    run_with_sudo apt-get install "${prerequisites[@]}" ;;
+            esac
+        fi
+    fi
+    local packages=()
+    if tool_requested go; then
+        case "$PLATFORM" in macos|arch) packages+=(go) ;; fedora) packages+=(golang) ;; debian) packages+=(golang-go) ;; esac
+    fi
+    if tool_requested python; then
+        case "$PLATFORM" in
+            macos) packages+=(python) ;;
+            arch) packages+=(python python-pip) ;;
+            fedora) packages+=(python3 python3-pip) ;;
+            debian) packages+=(python3 python3-pip python3-venv) ;;
+        esac
+    fi
+    if tool_requested docker && [[ "$PLATFORM" != macos ]]; then
+        case "$PLATFORM" in arch) packages+=(docker) ;; fedora) packages+=(moby-engine docker-cli) ;; debian) packages+=(docker.io) ;; esac
+    fi
+    if (( ${#packages[@]} > 0 )); then
+        case "$PLATFORM" in
+            macos) brew install "${packages[@]}" ;;
+            arch) install_arch_packages "${packages[@]}" ;;
+            fedora) run_with_sudo dnf install "${packages[@]}" ;;
+            debian) run_with_sudo apt-get install "${packages[@]}" ;;
+        esac
+    fi
+    if [[ "$PLATFORM" == debian ]] && tool_requested docker && apt-cache policy docker-cli | grep -E 'Candidate: [^ (]' >/dev/null; then
+        run_with_sudo apt-get install docker-cli
+    fi
+    if tool_requested gh; then install_github_cli; fi
+    if tool_requested bun; then install_bun; fi
+    export PATH="$HOME/.local/bin:$PATH"
+    local tool
+    for tool in starship eza font; do
+        tool_requested "$tool" || continue
+        case "$tool" in
+            starship) if [[ "$PLATFORM" == macos ]]; then install_starship; else install_linux_starship; fi ;;
+            eza) if [[ "$PLATFORM" == macos ]]; then install_eza; else install_linux_eza; fi ;;
+            font) if [[ "$PLATFORM" == macos ]]; then install_hack_nerd_font; else install_linux_hack_nerd_font; fi ;;
+        esac
+    done
+    if tool_requested autosuggestions || tool_requested highlighting || tool_requested z; then
+        if [[ "$PLATFORM" == macos ]]; then install_zsh_plugins; else install_linux_plugins; fi
+    fi
 }
 
-install_dependencies() {
-    case "$PLATFORM" in
-        macos)
-            install_xcode_command_line_tools
-            install_homebrew
-            brew install go python
-            install_github_cli
-            install_hack_nerd_font
-            install_starship
-            install_eza
-            install_zsh_plugins
-            return ;;
-        arch)
-            install_arch_packages zsh git curl ca-certificates github-cli starship eza \
-                zsh-autosuggestions zsh-syntax-highlighting ttf-hack-nerd \
-                docker go python python-pip ;;
-        fedora)
-            run_with_sudo dnf install zsh git curl ca-certificates gh \
-                zsh-autosuggestions zsh-syntax-highlighting fontconfig unzip \
-                moby-engine docker-cli golang python3 python3-pip
-            install_linux_eza
-            install_linux_hack_nerd_font ;;
-        debian)
-            run_with_sudo apt-get update
-            run_with_sudo apt-get install zsh git curl ca-certificates \
-                zsh-autosuggestions zsh-syntax-highlighting fontconfig unzip \
-                docker.io golang-go python3 python3-pip python3-venv
-            # Newer Debian releases split the CLI out of docker.io. Older
-            # Ubuntu/Debian packages already include it in docker.io.
-            if apt-cache policy docker-cli | grep -E 'Candidate: [^ (]' >/dev/null; then
-                run_with_sudo apt-get install docker-cli
-            fi
-            install_github_cli
-            install_linux_eza
-            install_linux_hack_nerd_font ;;
-    esac
-    export PATH="$HOME/.local/bin:$PATH"
-    install_linux_starship
-    install_linux_plugins
+install_bun() {
+    if [[ "$PLATFORM" == macos ]]; then
+        if package_installed bun; then brew upgrade bun
+        else brew install oven-sh/bun/bun; fi
+        return
+    fi
+    # Package-managed installations stay with their original manager.
+    if package_installed bun; then
+        case "$PLATFORM" in
+            arch) install_arch_packages bun ;;
+            fedora) run_with_sudo dnf install bun ;;
+            debian) run_with_sudo apt-get update; run_with_sudo apt-get install bun ;;
+        esac
+        return
+    fi
+    if ! command -v unzip >/dev/null; then
+        case "$PLATFORM" in
+            arch) install_arch_packages unzip ;;
+            fedora) run_with_sudo dnf install unzip ;;
+            debian) run_with_sudo apt-get update; run_with_sudo apt-get install unzip ;;
+        esac
+    fi
+    install_bun_binary
 }
+
+# Isolate the upstream installer, including its completion and profile writes.
+install_bun_binary() (
+    local staging target="$HOME/.local/bin/bun" owned=false
+    if [[ -d "$target" ]]; then ui_item 'Cannot install Bun' "$target is a directory" >&2; return 1; fi
+    staging="$(mktemp -d)"
+    trap 'rm -rf "$staging"' EXIT
+    if [[ ! -e "$target" && ! -L "$target" ]] || configuration_owned "$target" ''; then owned=true; fi
+    ui_download 'Bun installer' curl -fsSL https://bun.com/install -o "$staging/install.sh"
+    ui_download 'Bun' env HOME="$staging" BUN_INSTALL="$staging/bun" SHELL=/bin/false bash "$staging/install.sh"
+    "$staging/bun/bin/bun" --version >/dev/null
+    mkdir -p "$HOME/.local/bin"
+    mv -f "$staging/bun/bin/bun" "$target"
+    if [[ "$owned" == true ]]; then track_owned_file "$target"; fi
+    ui_value 'Bun binary' "$target"
+)
 
 install_github_cli() {
     case "$PLATFORM" in
@@ -110,7 +159,7 @@ configure_github_cli_apt_repository() (
 )
 
 install_linux_eza() {
-    command -v eza >/dev/null 2>&1 && return
+    if [[ "${TOOL_SELECTION_SET:-false}" != true ]]; then command -v eza >/dev/null 2>&1 && return; fi
     case "$PLATFORM" in
         arch) install_arch_packages eza ;;
         fedora) run_with_sudo dnf install eza ;;
@@ -184,35 +233,41 @@ install_linux_hack_nerd_font() (
 )
 
 install_linux_starship() {
-    [[ -e "$HOME/.local/bin/starship" || -L "$HOME/.local/bin/starship" ]] && return
-    command -v starship >/dev/null 2>&1 && return
+    if [[ "${TOOL_SELECTION_SET:-false}" != true ]]; then
+        [[ -e "$HOME/.local/bin/starship" || -L "$HOME/.local/bin/starship" ]] && return
+        command -v starship >/dev/null 2>&1 && return
+    elif package_installed starship; then
+        case "$PLATFORM" in
+            arch) install_arch_packages starship ;;
+            fedora) run_with_sudo dnf install starship ;;
+            debian) run_with_sudo apt-get update; run_with_sudo apt-get install starship ;;
+        esac
+        return
+    fi
+    local target="$HOME/.local/bin/starship" owned=false
+    if [[ ! -e "$target" && ! -L "$target" ]] || configuration_owned "$target" ''; then owned=true; fi
     local installer
     mkdir -p "$HOME/.local/bin"
     installer="$(mktemp)"
     ui_download 'Starship installer' curl -fsSL https://starship.rs/install.sh -o "$installer"
     sh "$installer" -y -b "$HOME/.local/bin"
-    track_owned_file "$HOME/.local/bin/starship"
+    if [[ "$owned" == true ]]; then track_owned_file "$HOME/.local/bin/starship"; fi
     rm -f "$installer"
 }
 
 install_linux_plugins() {
-    local autosuggestions highlighting
-    case "$PLATFORM" in
-        arch)
-            autosuggestions=/usr/share/zsh/plugins/zsh-autosuggestions/zsh-autosuggestions.zsh
-            highlighting=/usr/share/zsh/plugins/zsh-syntax-highlighting/zsh-syntax-highlighting.zsh ;;
-        *)
-            autosuggestions=/usr/share/zsh-autosuggestions/zsh-autosuggestions.zsh
-            highlighting=/usr/share/zsh-syntax-highlighting/zsh-syntax-highlighting.zsh ;;
-    esac
-    if [[ ! -f "$autosuggestions" || ! -f "$highlighting" ]]; then
+    local packages=()
+    if tool_requested autosuggestions; then packages+=(zsh-autosuggestions); fi
+    if tool_requested highlighting; then packages+=(zsh-syntax-highlighting); fi
+    if (( ${#packages[@]} > 0 )); then
         case "$PLATFORM" in
-            arch) install_arch_packages zsh-autosuggestions zsh-syntax-highlighting ;;
-            fedora) run_with_sudo dnf install zsh-autosuggestions zsh-syntax-highlighting ;;
+            arch) install_arch_packages "${packages[@]}" ;;
+            fedora) run_with_sudo dnf install "${packages[@]}" ;;
             debian) run_with_sudo apt-get update
-                    run_with_sudo apt-get install zsh-autosuggestions zsh-syntax-highlighting ;;
+                run_with_sudo apt-get install "${packages[@]}" ;;
         esac
     fi
+    tool_requested z || return 0
     # z is installed per user because its distro package availability varies.
     local directory="${XDG_DATA_HOME:-$HOME/.local/share}/dotfiles/plugins/z"
     if [[ ! -f "$directory/z.sh" ]]; then
@@ -221,5 +276,15 @@ install_linux_plugins() {
         mkdir -p "$(dirname "$directory")"
         git clone --depth 1 https://github.com/rupa/z.git "$directory"
         if [[ "$new_directory" == true ]]; then track_tree tree "$directory"; fi
+    elif [[ "${TOOL_SELECTION_SET:-false}" == true && -d "$directory/.git" ]]; then
+        if [[ "$(git -C "$directory" remote get-url origin)" != https://github.com/rupa/z.git || -n "$(git -C "$directory" status --porcelain)" ]]; then
+            ui_item 'Keep' 'z has a different origin or local edits; update it manually.'
+            return 0
+        fi
+        local owned=false
+        if ! tree_changed tree "$directory"; then owned=true; fi
+        git -C "$directory" fetch origin
+        git -C "$directory" merge --ff-only origin/master
+        if [[ "$owned" == true ]]; then track_tree tree "$directory"; fi
     fi
 }

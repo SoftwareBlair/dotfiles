@@ -16,10 +16,34 @@ bash .scripts/setup.sh
 ```
 
 Run setup as your normal user. It needs network access and uses `sudo` for system
-packages. Choose your Git settings and how to handle existing shell configuration,
-then whether to update system software. On macOS, you also choose whether to
-update Homebrew tools. Each configuration section ends with a summary. Review
-the plan and confirm to start installation and configuration. No or end-of-input
+packages. Tool selection comes first. Missing tools start selected; installed
+tools and available updates are optional. Use Up/Down to move, Space to toggle a tool, and Enter to accept the list. Press `a`
+to select all, `n` to clear optional tools, or `q` to cancel. Plain terminals and
+scripted input use numbers separated by spaces or commas, `all`, and `none`.
+Required prerequisites are highlighted in mint and stay selected. Zsh autosuggestions, syntax
+highlighting and z have separate choices, as do Node, Corepack, Yarn, pnpm and Bun.
+In this setup, Yarn and pnpm require Corepack and Node; Corepack requires Node.
+Selecting a dependent tool selects its prerequisites. Deselecting Node or
+Corepack also deselects the tools that require it. Deselected tools are left
+unchanged by tool installation.
+Review all selections together in the final "Review & confirm" section.
+Tools confirmed as up to date are omitted from selection and reused when needed
+as dependencies. Missing tools, available updates and unavailable update checks
+remain selectable. If every tool is up to date, setup skips tool selection.
+
+The list shows installed versions and update availability where they can be
+checked. Native package checks use cached package-manager metadata without
+refreshing it or asking for sudo. Cached results are labelled. Node LTS,
+Corepack, cached Yarn/pnpm versions, z, Bun and upstream Starship use read-only upstream
+requests with short timeouts. Checks that cannot determine a version or reach
+upstream show "Installed: update status unavailable". Yarn/pnpm shims are not
+executed during checks, since doing so can trigger a download. Package-manager versions and
+upstream versions can differ. Selected updates wait for final confirmation.
+
+Choose your Git settings and how to handle existing shell configuration.
+On macOS, you also choose whether to
+update Homebrew tools. Review all choices in the final overview, then confirm
+to start installation and configuration. No or end-of-input
 at that confirmation cancels without changes.
 
 Within configuration sections, `Step X of Y` tracks the questions or files under
@@ -35,7 +59,8 @@ revert, run `bash .scripts/setup.sh --dry-run -c uninstall`.
 
 Colors are enabled in interactive terminals. The UI uses the shared RGB palette
 in `.zsh/colors.zsh`:
-`#22C0CD` for section titles and steps, `#A0A5AF` for hints, and `#14D38D` for
+`#AD5DCA` for section titles, `#FFC368` for steps, `#22C0CD` for values,
+`#A0A5AF` for hints, and `#14D38D` for repo link paths and
 completion messages. Use a terminal with true-color support. Set `NO_COLOR=1`
 for plain output; redirected output and terminals with `TERM=dumb` also use plain
 text.
@@ -52,6 +77,9 @@ After setup, open a new Zsh terminal. To change your login shell, run
 Setup leaves your login shell and terminal font unchanged.
 
 ## Installed tools
+
+The following tools are available in the multi-select list. Setup installs only
+the selected tools and their dependencies, plus required prerequisites.
 
 | System | Package manager | Setup behavior |
 | --- | --- | --- |
@@ -80,13 +108,23 @@ Corepack's installation. Setup stops rather than overwriting them. An older
 default Node version may need an upgrade to run current Corepack, Yarn and pnpm
 releases.
 
+Bun is an independent selection and does not require Node or Corepack. On macOS,
+setup uses Homebrew's `oven-sh/bun/bun` formula. On Linux, it updates an existing
+package-managed installation with its package manager, or uses the
+[official Bun installer](https://bun.sh/docs/installation) to place the binary in
+`~/.local/bin/bun`. The installer runs in a temporary directory and does not edit
+your shell files. Linux setup installs `unzip` if needed. Setup records a new Bun
+binary for optional removal during revert and preserves it if it has changed.
+
 Setup installs terminal tools and fonts. It does not install GUI applications
 or configure a Git editor.
 
-Setup asks whether to update installed system software before installing tools.
-The default is to skip the full update. Required packages and dependencies may
-still be installed or updated. On Arch, skipping the update uses existing
-repository metadata. If packages are unavailable, rerun with updates enabled.
+Setup assumes your system is up to date and does not run a full system update.
+Package metadata is refreshed when needed to install tools. Arch installs use
+existing repository metadata to avoid partial upgrades. If setup or installed
+tools have issues, update your system and retry setup. On Arch, run
+`sudo pacman -Syu` first. Setup shows this reminder when it finishes or an
+installation fails.
 
 Setup installs [Hack Nerd Font](https://github.com/retteghy/hack-nerd-font) through
 Homebrew on macOS and `ttf-hack-nerd` on Arch. On Fedora and Debian, it downloads
@@ -178,7 +216,8 @@ preview. Declining leaves the configuration unchanged. If you approve, setup
 backs up the existing files and keeps unrelated keys. It recognizes `~/.gitconfig`, the XDG Git configuration and
 `GIT_CONFIG_GLOBAL` overrides.
 
-Git details includes an optional editor command with no default. Enter keeps the
+Git details starts with three steps: name, email, and an optional editor command
+with no default. Enter keeps the
 existing editor setting. If you enter a command, setup asks whether to append
 `--wait`, defaulting to yes; use this only with an editor that supports it.
 For `zed`, the next question offers to link the repo settings and Houston theme,
@@ -188,9 +227,11 @@ unchanged. Setup does not install Zed. Revert can restore these backups or remov
 these repo links. Add credentials through private local configuration.
 
 Rebase on pull (`pull.rebase`), commit signing (`commit.gpgsign`), tag pruning
-(`fetch.pruneTags`) and recorded conflict resolutions (`rerere.enabled`) each
-default to yes. Selecting no sets
-the corresponding option to false. Signing requires a working signing key.
+(`fetch.pruneTags`) and recorded conflict resolutions (`rerere.enabled`) appear
+in a fourth step as a multi-select. All start selected. Use Up/Down and Space
+to toggle settings, then Enter to continue, just as with tools. Plain terminals
+accept numbers, `all`, and `none`. Selected settings are set to true; deselected
+settings are set to false. Signing requires a working signing key.
 For OpenPGP signing, setup detects the GPG executable and sets `gpg.program` when
 no program is already configured. It keeps existing signing formats and programs.
 If GPG is missing, setup explains that it must be installed before signing works.

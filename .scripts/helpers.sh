@@ -131,14 +131,17 @@ configuration_owned() {
 }
 
 plan_uninstall() {
+    local UI_LABEL_WIDTH=0
+    ui_columns 'Configuration' 'From backup' 'Remove'
     setup_state_file
     UNINSTALL_TARGETS=("${ZDOTDIR:-$HOME}/.zshrc" "${ZDOTDIR:-$HOME}/.zshenv" "${XDG_CONFIG_HOME:-$HOME/.config}/starship.toml" "${ZDOTDIR:-$HOME}/.zprofile" "${XDG_CONFIG_HOME:-$HOME/.config}/zed/settings.json" "${XDG_CONFIG_HOME:-$HOME/.config}/zed/themes/houston.json")
     UNINSTALL_SOURCES=("$DOTFILES_DIR/.zshrc" "$DOTFILES_DIR/.zshenv" "$DOTFILES_DIR/.config/starship.toml" "" "$DOTFILES_DIR/.config/zed/settings.json" "$DOTFILES_DIR/.config/zed/themes/houston.json")
     UNINSTALL_ACTIONS=()
     UNINSTALL_BACKUPS=()
     local index target backup timestamp choice slot previous swap selected backup_date label
-    local backups=() backup_times=()
+    local backups=() backup_times=() backup_labels=()
     for ((index=0; index<${#UNINSTALL_TARGETS[@]}; index++)); do
+        UI_LABEL_WIDTH=13
         target="${UNINSTALL_TARGETS[$index]}"
         ui_step "$((index + 1))" "${#UNINSTALL_TARGETS[@]}" "Review $target"
         backups=()
@@ -174,7 +177,7 @@ plan_uninstall() {
             done
         done
         if (( ${#backups[@]} > 0 )); then
-            ui_item 'Configuration' "$target"
+            backup_labels=()
             for ((slot=0; slot<${#backups[@]}; slot++)); do
                 if [[ "$PLATFORM" == macos ]]; then
                     backup_date="$(date -r "${backup_times[$slot]}" '+%Y-%m-%d %H:%M:%S %Z')"
@@ -183,7 +186,12 @@ plan_uninstall() {
                 fi
                 label="$((slot + 1))  $backup_date"
                 if (( slot == 0 )); then label="$label (newest)"; fi
-                ui_item "$label" "${backups[$slot]}"
+                backup_labels+=("$label")
+                ui_columns "$label"
+            done
+            ui_item 'Configuration' "$target"
+            for ((slot=0; slot<${#backups[@]}; slot++)); do
+                ui_item "${backup_labels[$slot]}" "${backups[$slot]}"
             done
             ui_ask 'Restore a backup?' '[y/N] default: keep backups, remove repo link' \
                 'Restore a backup in place of the repo configuration; choose one if several exist.' \
@@ -215,11 +223,7 @@ plan_uninstall() {
             ui_item 'Remove' 'No backup available; remove repo configuration if present. Edited personal files are kept.'
         fi
     done
-    ui_summary 'Configuration and backups'
-    for ((index=0; index<${#UNINSTALL_TARGETS[@]}; index++)); do
-        ui_item "${UNINSTALL_ACTIONS[$index]}" "${UNINSTALL_TARGETS[$index]}"
-        if [[ "${UNINSTALL_ACTIONS[$index]}" == restore ]]; then ui_item 'From backup' "${UNINSTALL_BACKUPS[$index]}"; fi
-    done
+
 }
 
 revert_setup() {
