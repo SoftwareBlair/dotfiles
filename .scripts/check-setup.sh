@@ -22,8 +22,10 @@ load_setup_fixture() {
     source "$CHECK_DIR/setup.sh"
     install_bun() { :; }
     probe_tool_status() { TOOL_STATE=missing TOOL_VERSION='' TOOL_CACHED=false; }
+    network_probe() { NETWORK_STATE=online; }
 }
 load_setup_fixture
+"${BASH}" "$CHECK_DIR/check-network.sh"
 
 # Captured prompts must remain readable and honor NO_COLOR and dumb terminals.
 (
@@ -1464,7 +1466,7 @@ EXPECT_DOTFILES_DIR="$DOTFILES_DIR" ZDOTDIR="$HOME" zsh -d -i -c '[[ "$DOTFILES_
 }
 [[ ! -s "$CHECK_TMP/zsh-output" ]] || { cat "$CHECK_TMP/zsh-output"; exit 1; }
 (
-    curl() { return 1; }
+    curl() { [[ "${1:-}" == -fsSI ]]; }
     export -f curl
     bash "$CHECK_DIR/setup.sh" --dry-run
 )

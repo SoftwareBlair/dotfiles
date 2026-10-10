@@ -11,6 +11,7 @@ source "$SCRIPT_DIR/packages.sh"
 source "$SCRIPT_DIR/linux.sh"
 source "$SCRIPT_DIR/state.sh"
 source "$SCRIPT_DIR/tools.sh"
+source "$SCRIPT_DIR/network.sh"
 
 install_xcode_command_line_tools() {
     ui_section "Checking for Xcode Command Line Tools..."
@@ -73,6 +74,10 @@ plan_git_configuration() {
         [[ ! -e "$file" ]] || existing=true
     done
     ui_section 'Git settings' 1
+    if [[ "${NETWORK_STATE:-unchecked}" == offline ]] && ! command -v git >/dev/null; then
+        ui_value 'Skipped' 'Git configuration: Git is not installed; offline mode cannot install it.' "$UI_PROGRESS"
+        return 0
+    fi
     if [[ "$existing" == true ]]; then show_existing_git_configuration; fi
     ui_ask 'Configure Git identity and common settings?' '[y/N] default: keep current settings' \
         'Ask for your name and email; configure Git defaults and back up existing config.' \
@@ -455,18 +460,64 @@ install_nvm() {
 }
 
 usage() {
-    cat <<'HELP'
-Usage: bash .scripts/setup.sh [--dry-run] [-c COMMAND]
-Supports macOS, Arch, Fedora and Debian.
-Commands: install_dependencies, configure_git, symlink_dotfiles, install_nvm,
-          install_starship, install_eza, install_github_cli, install_zsh_plugins,
-          install_hack_nerd_font, uninstall,
-          install_xcode_command_line_tools, install_homebrew
-Run --dry-run to walk through the choices without modifying your machine.
-HELP
+    ui_init
+    local UI_LABEL_WIDTH=0
+    ui_title 'Terminal setup'
+    printf '  Interactive setup for macOS, Arch, Fedora and Debian.\n'
+    printf '  Choose tools and configuration, then review and confirm your plan.\n'
+
+    ui_section 'Usage'
+    printf '  %bbash .scripts/setup.sh [--dry-run] [-c COMMAND]%b\n' "$UI_ACCENT" "$UI_RESET"
+
+    ui_section 'Options'
+    ui_columns '--help, -h'
+    ui_item '--help, -h' 'Show this help and exit.'
+    ui_item '--dry-run' 'Walk through the prompts without making changes.'
+    ui_item '-c COMMAND' 'Run one helper instead of the full setup.'
+
+    UI_LABEL_WIDTH=0
+    ui_columns 'symlink_dotfiles'
+    ui_section 'Configuration and revert helpers'
+    ui_item 'configure_git' 'Choose Git identity, editor and common settings.'
+    ui_item 'symlink_dotfiles' 'Link shell files and optionally create .zprofile.'
+    ui_item 'uninstall' 'Choose backups to restore and optional package removal.'
+    ui_item 'revert_setup' 'Alias for uninstall.'
+
+    UI_LABEL_WIDTH=0
+    ui_columns 'install_hack_nerd_font'
+    ui_section 'Tool helpers'
+    ui_item 'install_dependencies' 'Choose terminal tools and runtimes to install.'
+    ui_item 'install_nvm' 'Set up NVM, Node LTS and Node package managers.'
+    ui_item 'install_github_cli' 'Install GitHub CLI.'
+    ui_item 'install_starship' 'Install the Starship prompt.'
+    ui_item 'install_eza' 'Install eza for directory listings.'
+    ui_item 'install_zsh_plugins' 'Install autosuggestions, syntax highlighting and z.'
+    ui_item 'install_hack_nerd_font' 'Install Hack Nerd Font.'
+
+    UI_LABEL_WIDTH=0
+    ui_columns 'install_xcode_command_line_tools'
+    ui_section 'macOS helpers'
+    ui_item 'install_homebrew' 'Install or refresh Homebrew.'
+    ui_item 'install_xcode_command_line_tools' 'Install Apple command-line tools.'
+
+    ui_section 'Examples'
+    UI_LABEL_WIDTH=0
+    ui_columns 'Preview a helper'
+    ui_value 'Full setup' 'bash .scripts/setup.sh'
+    ui_value 'Preview setup' 'bash .scripts/setup.sh --dry-run'
+    ui_value 'Git only' 'bash .scripts/setup.sh -c configure_git'
+    ui_value 'Preview a helper' 'bash .scripts/setup.sh --dry-run -c symlink_dotfiles'
+    ui_value 'Revert setup' 'bash .scripts/setup.sh -c uninstall'
+    ui_value 'Preview revert' 'bash .scripts/setup.sh --dry-run -c uninstall'
+
+    ui_section 'Before you start'
+    printf '  Run as your normal user. System packages may require sudo.\n'
+    printf '  Changes wait for final confirmation. Dry runs never apply changes.\n'
+    printf '  If the network check fails, choose Continue offline to configure only.\n\n'
 }
 
 tool_selected() {
+    [[ "${NETWORK_STATE:-unchecked}" != offline ]] || return 1
     [[ "${TOOL_SELECTION_SET:-false}" != true ]] && return 0
     local index
     for ((index=0; index<${#TOOL_IDS[@]}; index++)); do
@@ -476,6 +527,10 @@ tool_selected() {
 }
 
 show_tool_choices() {
+    if [[ "${NETWORK_STATE:-unchecked}" == offline ]]; then
+        ui_value 'Tool installation' 'Skipped: offline mode' "$UI_PROGRESS"
+        return 0
+    fi
     if [[ "$PLATFORM" == macos ]]; then
         ui_value 'Required' 'Xcode Command Line Tools, Homebrew' "$UI_SUCCESS"
     else
@@ -504,7 +559,11 @@ check_prerequisites() {
         labels=('Xcode Command Line Tools' 'Homebrew')
     fi
     ui_section 'Prerequisites'
-    ui_item 'Required' 'Missing prerequisites will be installed after final confirmation.'
+    if [[ "${NETWORK_STATE:-unchecked}" == offline ]]; then
+        ui_value 'Offline mode' 'Prerequisites are checked locally; missing tools will not be installed.' "$UI_PROGRESS"
+    else
+        ui_item 'Required' 'Missing prerequisites will be installed after final confirmation.'
+    fi
     ui_value 'Read only' 'Nothing is installed or changed during these checks.' "$UI_SUCCESS"
     printf '\n'
     ui_scan_progress 0 "${#ids[@]}"
@@ -519,7 +578,7 @@ check_prerequisites() {
         state=missing
         if [[ "$installed" == true ]]; then
             state=unknown
-            if [[ "$PLATFORM" != macos ]] && native_tool_status "${ids[$index]}"; then state="$TOOL_STATE"; fi
+            if [[ "${NETWORK_STATE:-unchecked}" != offline && "$PLATFORM" != macos ]] && native_tool_status "${ids[$index]}"; then state="$TOOL_STATE"; fi
         fi
         states+=("$state")
         ui_scan_progress "$((index+1))" "${#ids[@]}"
@@ -542,23 +601,35 @@ plan_tools() {
     local UI_TOOL_NAME_WIDTH=0 UI_TOOL_VERSION_WIDTH=0
     check_prerequisites
     ui_section 'Tool availability'
-    ui_item 'Versions' 'Installed versions and available updates before you choose tools.'
+    if [[ "${NETWORK_STATE:-unchecked}" == offline ]]; then
+        ui_item 'Versions' 'Local installations only; update status is unavailable offline.'
+    else
+        ui_item 'Versions' 'Installed versions and available updates before you choose tools.'
+    fi
     ui_value 'Read only' 'Nothing is installed or changed during these checks.' "$UI_SUCCESS"
     printf '\n'
     ui_scan_progress 0 "${#TOOL_IDS[@]}"
     for ((index=0; index<${#TOOL_IDS[@]}; index++)); do
         probe_tool_status "${TOOL_IDS[$index]}"
+        if [[ "${NETWORK_STATE:-unchecked}" == offline ]]; then
+            if [[ "$TOOL_STATE" != missing ]]; then TOOL_STATE=unknown; fi
+            TOOL_CACHED=false
+        fi
         TOOL_STATES+=("$TOOL_STATE") TOOL_VERSIONS+=("$TOOL_VERSION") TOOL_CACHE_FLAGS+=("$TOOL_CACHED")
         if (( ${#TOOL_LABELS[$index]} > UI_TOOL_NAME_WIDTH )); then UI_TOOL_NAME_WIDTH="${#TOOL_LABELS[$index]}"; fi
         if (( ${#TOOL_VERSION} > UI_TOOL_VERSION_WIDTH )); then UI_TOOL_VERSION_WIDTH="${#TOOL_VERSION}"; fi
         ui_scan_progress "$((index+1))" "${#TOOL_IDS[@]}"
-        if [[ "$TOOL_STATE" == missing ]]; then TOOL_CHOICES+=(true); else TOOL_CHOICES+=(false); fi
+        if [[ "${NETWORK_STATE:-unchecked}" != offline && "$TOOL_STATE" == missing ]]; then TOOL_CHOICES+=(true); else TOOL_CHOICES+=(false); fi
     done
     for ((index=0; index<${#TOOL_IDS[@]}; index++)); do
         status="$(installation_status_text "${TOOL_STATES[$index]}")"
         [[ "${TOOL_CACHE_FLAGS[$index]}" != true ]] || status="$status (cached)"
         ui_tool_result "${TOOL_LABELS[$index]}" "$status" "$(ui_installation_color "${TOOL_STATES[$index]}")" "${TOOL_VERSIONS[$index]}"
     done
+    if [[ "${NETWORK_STATE:-unchecked}" == offline ]]; then
+        ui_value 'Skipped' 'Tool selection and installation: offline mode.' "$UI_PROGRESS"
+        return 0
+    fi
     ui_done 'Tool checks complete. Review the results and choose what to install below.'
     # A missing manager needs Node and Corepack even if those are already present.
     select_tool_dependencies
@@ -718,7 +789,7 @@ show_setup_choices() {
         if [[ "$requested" == install_dependencies ]]; then show_tool_choices; fi
     fi
     ui_section 'Selected actions'
-    if [[ "$PLATFORM" == macos && "$requested" != uninstall && "$requested" != revert_setup ]]; then
+    if [[ "${NETWORK_STATE:-unchecked}" != offline && "$PLATFORM" == macos && "$requested" != uninstall && "$requested" != revert_setup ]]; then
         ui_item 'Update Homebrew tools' "$update_brew"
 
     fi
@@ -795,6 +866,15 @@ main() {
         printf 'Choose your options, review the plan, then confirm to apply.\n'
         printf 'Your answers build the plan. Changes start only after the final confirmation.\n'
     fi
+    NETWORK_STATE=unchecked
+    case "$requested" in
+        full|install_*) network_check || { ui_done 'Canceled. No changes made.'; return 0; } ;;
+    esac
+    if [[ "$NETWORK_STATE" == offline && "$requested" == install_* ]]; then
+        ui_value 'Tool installation' 'Skipped: offline mode' "$UI_PROGRESS"
+        ui_done 'No changes made. Run again with network access to install tools.'
+        return 0
+    fi
     collect_setup_choices "$requested" || { ui_done 'Canceled. No changes made.'; return 0; }
     show_setup_choices "$requested"
     local proceed=''
@@ -832,8 +912,11 @@ main() {
         trap 'result=$?; if (( result != 0 )); then show_setup_troubleshooting; fi' EXIT
     fi
     case "$requested" in
-        full|install_*) begin_install_tracking
-            trap 'result=$?; finish_install_tracking; if (( result != 0 )); then show_setup_troubleshooting; fi' EXIT ;;
+        full|install_*)
+            if [[ "$NETWORK_STATE" != offline ]]; then
+                begin_install_tracking
+                trap 'result=$?; finish_install_tracking; if (( result != 0 )); then show_setup_troubleshooting; fi' EXIT
+            fi ;;
     esac
     if [[ "${1:-}" == -c ]]; then
         [[ $# == 2 ]] || { usage; return 1; }
@@ -862,14 +945,21 @@ main() {
             *) echo "Unknown command: $2" >&2; return 1 ;;
         esac
     elif [[ $# == 0 ]]; then
-        ui_step 1 4 'Install terminal tools and runtimes'
-        install_dependencies
-        ui_step 2 4 'Apply Git settings'
+        local apply_steps=4 git_step=2 shell_step=3
+        if [[ "$NETWORK_STATE" == offline ]]; then
+            apply_steps=2 git_step=1 shell_step=2
+        else
+            ui_step 1 4 'Install terminal tools and runtimes'
+            install_dependencies
+        fi
+        ui_step "$git_step" "$apply_steps" 'Apply Git settings'
         configure_git
-        ui_step 3 4 'Link shell configuration'
+        ui_step "$shell_step" "$apply_steps" 'Link shell configuration'
         symlink_dotfiles
-        ui_step 4 4 'Set up selected Node tools'
-        if tool_selected node; then install_nvm; else ui_item 'Skipped' 'Node, Corepack, Yarn and pnpm'; fi
+        if [[ "$NETWORK_STATE" != offline ]]; then
+            ui_step 4 4 'Set up selected Node tools'
+            if tool_selected node; then install_nvm; else ui_item 'Skipped' 'Node, Corepack, Yarn and pnpm'; fi
+        fi
     else
         usage
         return 1
@@ -877,6 +967,8 @@ main() {
     )
     if [[ "$requested" == uninstall || "$requested" == revert_setup ]]; then
         ui_done 'Revert complete. Open a new terminal.'
+    elif [[ "$NETWORK_STATE" == offline ]]; then
+        ui_done 'Configuration complete. Tool installation skipped: offline mode.'
     else
         ui_done 'Setup complete. Open a new Zsh terminal to load the configuration.'
         show_setup_troubleshooting

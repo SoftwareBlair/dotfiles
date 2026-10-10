@@ -9,6 +9,7 @@ native_tool_status() {
         arch)
             installed="$(pacman -Q "$package" 2>/dev/null)" || return 1
             TOOL_VERSION="${installed#* }"
+            if [[ "${NETWORK_STATE:-unchecked}" == offline ]]; then TOOL_STATE=unknown TOOL_CACHED=false; return 0; fi
             candidate="$(LC_ALL=C pacman -Si "$package" 2>/dev/null | awk '/^Version[[:space:]]*:/ {print $3; exit}')"
             TOOL_STATE=unknown
             if [[ -n "$candidate" ]] && command -v vercmp >/dev/null; then
@@ -20,6 +21,7 @@ native_tool_status() {
             installed="$(dpkg-query -W -f='${db:Status-Status} ${Version}' "$package" 2>/dev/null)" || return 1
             [[ "$installed" == installed\ * ]] || return 1
             TOOL_VERSION="${installed#* }"
+            if [[ "${NETWORK_STATE:-unchecked}" == offline ]]; then TOOL_STATE=unknown TOOL_CACHED=false; return 0; fi
             candidate="$(LC_ALL=C apt-cache policy "$package" 2>/dev/null | awk '/Candidate:/ {print $2; exit}')"
             TOOL_STATE=unknown
             if [[ -n "$candidate" && "$candidate" != '(none)' ]]; then
@@ -28,6 +30,7 @@ native_tool_status() {
             fi ;;
         fedora)
             TOOL_VERSION="$(rpm -q --qf '%{VERSION}-%{RELEASE}' "$package" 2>/dev/null)" || return 1
+            if [[ "${NETWORK_STATE:-unchecked}" == offline ]]; then TOOL_STATE=unknown TOOL_CACHED=false; return 0; fi
             TOOL_STATE=unknown
             if candidate="$(dnf -C -q repoquery --upgrades --latest-limit=1 --queryformat '%{evr}' "$package" 2>/dev/null)"; then
                 TOOL_STATE=current
@@ -37,6 +40,7 @@ native_tool_status() {
             installed="$(HOMEBREW_NO_AUTO_UPDATE=1 HOMEBREW_NO_INSTALL_FROM_API=1 brew list --versions "$package" 2>/dev/null)" || return 1
             [[ -n "$installed" ]] || return 1
             TOOL_VERSION="${installed#* }"
+            if [[ "${NETWORK_STATE:-unchecked}" == offline ]]; then TOOL_STATE=unknown TOOL_CACHED=false; return 0; fi
             TOOL_STATE=unknown
             if candidate="$(HOMEBREW_NO_AUTO_UPDATE=1 HOMEBREW_NO_INSTALL_FROM_API=1 brew outdated --quiet "$package" 2>/dev/null)"; then
                 TOOL_STATE=current
@@ -50,6 +54,7 @@ native_tool_status() {
 # Read-only upstream checks have a short timeout and do not write downloads.
 upstream_version() {
     local response
+    [[ "${NETWORK_STATE:-unchecked}" != offline ]] || return 0
     command -v curl >/dev/null || return 0
     response="$(curl -fsSL --connect-timeout 2 --max-time 4 "$1" 2>/dev/null)" || return 0
     printf '%s\n' "$response" | sed -nE 's/.*"(version|tag_name)"[[:space:]]*:[[:space:]]*"(bun-)?v?([0-9]+\.[0-9]+\.[0-9]+)".*/\3/p' | head -n 1
@@ -125,7 +130,7 @@ probe_tool_status() {
             path="${XDG_DATA_HOME:-$HOME/.local/share}/dotfiles/plugins/z"
             if [[ -f "$path/z.sh" ]]; then
                 TOOL_STATE=unknown
-                if [[ -d "$path/.git" ]] && command -v git >/dev/null && command -v curl >/dev/null; then
+                if [[ "${NETWORK_STATE:-unchecked}" != offline && -d "$path/.git" ]] && command -v git >/dev/null && command -v curl >/dev/null; then
                     local current_commit response
                     current_commit="$(git -C "$path" rev-parse HEAD 2>/dev/null || :)"
                     response="$(curl -fsSL --connect-timeout 2 --max-time 4 https://api.github.com/repos/rupa/z/commits/master 2>/dev/null || :)"
@@ -156,7 +161,7 @@ probe_tool_status() {
         node)
             TOOL_VERSION="$(node --version 2>/dev/null || :)"
             # The Node index's first LTS row is the current LTS release.
-            if command -v curl >/dev/null; then
+            if [[ "${NETWORK_STATE:-unchecked}" != offline ]] && command -v curl >/dev/null; then
                 latest="$(curl -fsSL --connect-timeout 2 --max-time 4 https://nodejs.org/dist/index.tab 2>/dev/null | awk 'NR>1 && $10 != "-" {sub(/^v/, "", $1); print $1; exit}' || :)"
             fi
             version_status "$latest" ;;

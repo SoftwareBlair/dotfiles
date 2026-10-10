@@ -15,8 +15,19 @@ bash .scripts/setup.sh --dry-run
 bash .scripts/setup.sh
 ```
 
-Run setup as your normal user. It needs network access and uses `sudo` for system
-packages. Tool selection comes first. Missing tools start selected; installed
+Run setup as your normal user. Downloads need network access; system packages
+use `sudo`. Before tool checks, setup tests HTTPS access with short timeouts.
+If the check fails, choose Retry, Continue offline or Cancel. Offline mode checks
+local installations and reports either "Installed: update status unavailable" or
+"Not installed". It skips tool selection, prerequisite installation, updates and
+Node setup. Git and shell configuration can continue; Git configuration is skipped
+if Git is missing. The final review marks tool installation as skipped. Installation
+helpers also stop without making changes when offline mode is selected.
+If curl is missing, the check reports that it is unavailable and allows prerequisite
+installation to proceed. Configuration-only helpers and revert skip the network
+check. A successful check does not guarantee that every package source is reachable.
+
+Tool selection comes next. Missing tools start selected; installed
 tools and available updates are optional. Use Up/Down to move, Space to toggle a tool, and Enter to accept the list. Press `a`
 to select all, `n` to clear optional tools, or `q` to cancel. Plain terminals and
 scripted input use numbers separated by spaces or commas, `all`, and `none`.
