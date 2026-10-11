@@ -18,9 +18,22 @@ ${custom.prompt_line_break}\
 # Inserts a blank line between shell prompts
 add_newline = false
 
+# Starship uses named palette entries rather than shell color variables.
+palette = 'dotfiles'
+
+[palettes.dotfiles]
+teal = '#22C0CD'
+mint = '#14D38D'
+amber = '#FFC471'
+prompt_gray = '#464646'
+command_blue = '#3B82CA'
+error_red = '#DC3657'
+read_only_pink = '#FF005F'
+branch_purple = '#AD5DCA'
+
 [character]
-error_symbol = '[⚠️](bold red) '
-success_symbol = '[✔️](bold green) '
+error_symbol = '[⚠️](bold error_red) '
+success_symbol = '[✔️](bold prompt_gray) '
 
 [package]
 disabled = true
@@ -41,56 +54,64 @@ fi
 echo "$time_symbol "
 '''
 format = "[$output]($style) "
+style = 'mint'
 when = "true"
 
 [time]
 disabled = false
 format = '[ $time ]($style)'
-style = 'yellow'
+# Explicit RGB colors keep prompt shades consistent across terminal themes.
+style = 'amber'
 utc_time_offset = "local"
 
 [username]
-style_user = 'green bold'
+style_user = 'mint bold'
+style_root = 'error_red bold'
 format = '[$user]($style) '
 disabled = false
 show_always = true
 
 [directory]
+style = 'teal bold'
 truncation_length = 1
 truncation_symbol = '…/'
 home_symbol = '󰋜 ~'
-read_only_style = '197'
+read_only_style = 'read_only_pink'
 read_only = '  '
 format = 'at [$path]($style)[$read_only]($read_only_style) '
 
 [git_status]
 format = ''
 
+[git_branch]
+style = 'branch_purple bold'
+
 [custom.git_status]
 command = '''
 git_status=$(git status --porcelain)
 # Untracked or Deleted (unstaged) files - Red
-if echo ${git_status} | grep -qe '^?? ' -e '^[MARCDU ]D ' -e '^D[ UM]'; then
-    echo -n $'\e[31m● '
+if printf '%s\n' "$git_status" | grep -qe '^?? ' -e '^[MARCDU ]D ' -e '^D[ UM]'; then
+    printf '%b' "${Red}● ${Off}"
 fi
 
 # Modified (unstaged) and Renamed files - Yellow
-if echo ${git_status} | grep -qe '^[ MARC]M ' -e '^R[ MD] '; then
-    echo -n $'\e[33m● '
+if printf '%s\n' "$git_status" | grep -qe '^[ MARC]M ' -e '^R[ MD] '; then
+    printf '%b' "${Yellow}● ${Off}"
 fi
 
 # Staged files (including Deleted) - Green
-if echo ${git_status} | grep -qe '^A[ MDAU] ' -e '^M[ MD] ' -e '^UA' -e '^D '; then
-    echo -n $'\e[32m● '
+if printf '%s\n' "$git_status" | grep -qe '^A[ MDAU] ' -e '^M[ MD] ' -e '^UA' -e '^D '; then
+    printf '%b' "${Green}● ${Off}"
 fi
 '''
 when = 'git rev-parse --is-inside-work-tree >/dev/null 2>&1'
 format = '($output)($style) '
+style = ''
 
 [custom.prompt_line_break]
 disabled = false
 when = 'true'
-format = "\n [⌘](bold blue) "
+format = "\n [⌘](bold command_blue) "
 
 # [custom.warp_friendly_line_break]
 # description = 'Only inserts a line break when not using Warp'
