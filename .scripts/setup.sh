@@ -559,19 +559,21 @@ usage() {
 
     ui_section 'Examples'
     UI_LABEL_WIDTH=0
-    ui_columns 'Preview a helper'
+    ui_columns 'Preview uninstall'
     ui_value 'Full setup' 'bash .scripts/setup.sh'
     ui_value 'Preview setup' 'bash .scripts/setup.sh --dry-run'
     ui_value 'Git only' 'bash .scripts/setup.sh -c configure_git'
+    ui_value 'Warp files' 'bash .scripts/setup.sh --dry-run -c symlink_warp'
     ui_value 'Preview a helper' 'bash .scripts/setup.sh --dry-run -c symlink_dotfiles'
-    ui_value 'Revert setup' 'bash .scripts/setup.sh -c uninstall'
-    ui_value 'Preview revert' 'bash .scripts/setup.sh --dry-run -c uninstall'
+    ui_value 'Uninstall' 'bash .scripts/setup.sh -c uninstall'
+    ui_value 'Preview uninstall' 'bash .scripts/setup.sh --dry-run -c uninstall'
 
     ui_section 'Before you start'
     printf '  Run as your normal user. System packages may require sudo.\n'
-    printf '  Changes wait for final confirmation. Dry runs never apply changes.\n'
-    printf '  Tool helpers check network access; configuration and revert helpers skip it.\n'
-    printf '  If the check fails, choose Continue offline. There is no --offline flag.\n'
+    printf '  Review and confirm before changes. Dry runs end with Enter.\n'
+    printf '  Tool helpers check network access; configuration and uninstall helpers skip it.\n'
+    printf '  Offline mode skips installation. Choose it after a failed check; no --offline flag.\n'
+    printf '  NO_COLOR=1 disables colors.\n'
     printf '  install_nvm may update Node package managers; use install_dependencies to choose tools.\n\n'
 }
 
