@@ -163,6 +163,28 @@ correct links stay as they are. Backups are saved beside each file in
 default. Existing profiles, including symlinks, are kept. Setup links individual
 files and leaves the rest of `~/.config` alone.
 
+### Warp files
+
+Link the repo's Warp settings, themes and tab configs separately:
+
+```bash
+bash .scripts/setup.sh --dry-run -c symlink_warp
+bash .scripts/setup.sh -c symlink_warp
+```
+
+This helper targets Warp Stable, with the same backup choices and final review
+as shell linking. It links individual files and leaves unrelated Warp files alone.
+Uninstall offers to restore their backups or remove their links.
+
+macOS uses `~/.warp`. Linux settings use
+`${XDG_CONFIG_HOME:-$HOME/.config}/warp-terminal`; themes and tab configs use
+`${XDG_DATA_HOME:-$HOME/.local/share}/warp-terminal`.
+See [Warp's file locations](https://docs.warp.dev/terminal/settings/file-locations).
+
+The repo settings and startup tab contain Mac-specific paths. Adjust the theme
+path and startup directory for your computer. Warp settings changes may modify
+the linked repo file; review those edits before committing.
+
 ### Git settings
 
 Git setup is optional. It previews your existing identity and common settings,
@@ -260,6 +282,7 @@ bash .scripts/setup.sh --dry-run -c symlink_dotfiles
 | `install_dependencies` | Choose tools interactively |
 | `configure_git` | Set Git identity, editor and common settings |
 | `symlink_dotfiles` | Link shell files; optionally create `.zprofile` |
+| `symlink_warp` | Link Warp settings, themes and tab configs |
 | `install_nvm` | Set up default Node, Corepack, Yarn and pnpm |
 | `install_github_cli` | Install GitHub CLI |
 | `install_starship` | Install Starship |

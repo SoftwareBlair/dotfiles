@@ -416,6 +416,49 @@ symlink_dotfiles() {
     create_zprofile
 }
 
+symlink_warp() {
+    local index relative
+    warp_configuration_files
+    for ((index=0; index<${#WARP_TARGETS[@]}; index++)); do
+        relative="${WARP_SOURCES[$index]#"$DOTFILES_DIR/"}"
+        symlink_dotfile "$relative" "${WARP_TARGETS[$index]}" || return $?
+    done
+}
+
+plan_warp_configuration() {
+    local index policy=replace existing=false
+    local UI_LABEL_WIDTH=0 UI_LINK_NAME_WIDTH=0
+    warp_configuration_files
+    LINK_PLAN_TARGETS=(${WARP_TARGETS[@]+"${WARP_TARGETS[@]}"})
+    LINK_PLAN_SOURCES=(${WARP_SOURCES[@]+"${WARP_SOURCES[@]}"})
+    LINK_PLAN_ACTIONS=()
+    (( ${#LINK_PLAN_TARGETS[@]} > 0 )) || { echo 'No Warp configuration files found in this checkout.' >&2; return 1; }
+    ui_section 'Warp configuration'
+    ui_item 'Scope' 'Link repo settings, themes and tab configs for Warp Stable. Warp itself is not installed.'
+    if grep -q '/Users/' ${LINK_PLAN_SOURCES[@]+"${LINK_PLAN_SOURCES[@]}"}; then
+        ui_value 'Review paths' 'Repo Warp files contain Mac-specific paths; adjust them for this computer.' "$UI_PROGRESS"
+    fi
+    ui_symlink_columns ${LINK_PLAN_TARGETS[@]+"${LINK_PLAN_TARGETS[@]}"}
+    printf '\n'
+    for ((index=0; index<${#LINK_PLAN_TARGETS[@]}; index++)); do
+        ui_symlink "${LINK_PLAN_TARGETS[$index]}" "${LINK_PLAN_SOURCES[$index]}"
+        if [[ ( -e "${LINK_PLAN_TARGETS[$index]}" || -L "${LINK_PLAN_TARGETS[$index]}" ) &&
+            ! ( -L "${LINK_PLAN_TARGETS[$index]}" && "$(readlink "${LINK_PLAN_TARGETS[$index]}")" == "${LINK_PLAN_SOURCES[$index]}" ) ]]; then existing=true; fi
+    done
+    if [[ "$existing" == true ]]; then
+        printf '\n  Your next choice applies to existing files that need replacement.\n'
+        printf '  Missing links will be created; existing repo links will be kept.\n'
+        ui_link_choice || return 1
+        policy="$LINK_CHOICE"
+    fi
+    for ((index=0; index<${#LINK_PLAN_TARGETS[@]}; index++)); do
+        if [[ -L "${LINK_PLAN_TARGETS[$index]}" && "$(readlink "${LINK_PLAN_TARGETS[$index]}")" == "${LINK_PLAN_SOURCES[$index]}" ]]; then LINK_PLAN_ACTIONS+=(keep)
+        elif [[ -e "${LINK_PLAN_TARGETS[$index]}" || -L "${LINK_PLAN_TARGETS[$index]}" ]]; then LINK_PLAN_ACTIONS+=("$policy")
+        else LINK_PLAN_ACTIONS+=(create); fi
+    done
+    ui_value 'Apply later' 'Links are created only after final confirmation.' "$UI_SUCCESS"
+}
+
 install_zsh_plugins() {
     local tool
     for tool in autosuggestions highlighting z; do
@@ -524,6 +567,7 @@ usage() {
     ui_section 'Configuration and revert helpers'
     ui_item 'configure_git' 'Choose Git identity, editor and common settings.'
     ui_item 'symlink_dotfiles' 'Link shell files and optionally create .zprofile.'
+    ui_item 'symlink_warp' 'Link Warp settings, themes and tab configs.'
     ui_item 'uninstall' 'Choose backups to restore and optional package removal.'
     ui_item 'revert_setup' 'Alias for uninstall.'
 
@@ -800,6 +844,7 @@ collect_setup_choices() {
     PROFILE_TARGET="${ZDOTDIR:-$HOME}/.zprofile"
     TOOL_SELECTION_SET=false
     case "$requested" in full|install_dependencies) plan_tools || return 1 ;; esac
+    case "$requested" in symlink_warp) plan_warp_configuration || return 1 ;; esac
     case "$requested" in
         uninstall|revert_setup)
             plan_uninstall || return 1
@@ -866,7 +911,7 @@ show_setup_choices() {
         ui_value 'Keep unchanged' 'Checkout, unrelated configuration and pre-existing packages' "$UI_MUTED"
         show_package_removal_choices
     fi
-    if [[ "$requested" == full || "$requested" == symlink_dotfiles || "${ZED_PLAN_ENABLED:-false}" == true || ${#ZED_PLAN_TARGETS[@]} -gt 0 ]]; then
+    if [[ "$requested" == full || "$requested" == symlink_dotfiles || "$requested" == symlink_warp || "${ZED_PLAN_ENABLED:-false}" == true || ${#ZED_PLAN_TARGETS[@]} -gt 0 ]]; then
         ui_section 'Configuration files'
         show_zed_choices
         show_link_choices
@@ -887,6 +932,11 @@ show_setup_troubleshooting() {
 }
 
 show_next_actions() {
+    if [[ "$requested" == symlink_warp ]]; then
+        ui_section 'Next steps'
+        ui_value 'Warp' 'Review the theme path and startup directory in the linked files before using them.' "$UI_PROGRESS"
+        return 0
+    fi
     [[ "$requested" == full || "$requested" == symlink_dotfiles || "$requested" == configure_git || "$requested" == install_* ]] || return 0
     ui_section 'Next steps'
     if (( ${#LINK_PLAN_TARGETS[@]} > 0 )); then
@@ -923,7 +973,7 @@ main() {
     if [[ "${1:-}" == -c && $# == 2 ]]; then
         requested="$2"
         case "$requested" in
-            uninstall|revert_setup|configure_git|symlink_dotfiles|install_nvm|install_dependencies|install_github_cli|install_starship|install_eza|install_zsh_plugins|install_hack_nerd_font) ;;
+            uninstall|revert_setup|configure_git|symlink_dotfiles|symlink_warp|install_nvm|install_dependencies|install_github_cli|install_starship|install_eza|install_zsh_plugins|install_hack_nerd_font) ;;
             install_xcode_command_line_tools|install_homebrew)
                 [[ "$PLATFORM" == macos ]] || { echo "$requested is macOS-only." >&2; return 1; } ;;
             *) echo "Unknown command: $requested" >&2; return 1 ;;
@@ -935,6 +985,8 @@ main() {
     ui_init
     if [[ "$requested" == uninstall || "$requested" == revert_setup ]]; then
         ui_title 'Revert dotfiles setup'
+    elif [[ "$requested" == symlink_warp ]]; then
+        ui_title 'Link Warp configuration'
     else
         ui_title 'Terminal setup'
     fi
@@ -973,6 +1025,9 @@ main() {
     if [[ "$requested" == uninstall || "$requested" == revert_setup ]]; then
         ui_ask 'Continue with reverting setup?' '[y/N] default: cancel' \
             'Apply the listed restore and removal actions.' 'Cancel without changes.'
+    elif [[ "$requested" == symlink_warp ]]; then
+        ui_ask 'Continue with linking Warp configuration?' '[y/N] default: cancel' \
+            'Apply the listed links and backup choices.' 'Cancel without changes.'
     else
         ui_ask 'Continue with setup?' '[y/N] default: cancel' \
             'Install missing tools and apply the listed configuration.' 'Cancel without changes.'
@@ -1021,7 +1076,7 @@ main() {
                 revert_setup || exit $?
                 if (( revert_steps == 2 )); then APPLY_TASK='Remove selected packages and runtimes'; ui_step 2 2 "$APPLY_TASK"; fi
                 remove_tracked_packages || exit $? ;;
-            configure_git|symlink_dotfiles) "$2" || exit $? ;;
+            configure_git|symlink_dotfiles|symlink_warp) "$2" || exit $? ;;
             install_nvm|install_github_cli) "$2" ;;
             install_dependencies) install_dependencies || exit $?
                 if tool_selected node; then install_nvm || exit $?; fi ;;
@@ -1070,6 +1125,8 @@ main() {
     (( apply_result == 0 )) || return "$apply_result"
     if [[ "$requested" == uninstall || "$requested" == revert_setup ]]; then
         ui_done 'Revert complete. Open a new terminal.'
+    elif [[ "$requested" == symlink_warp ]]; then
+        ui_done 'Warp configuration linked.'
     elif [[ "$NETWORK_STATE" == offline ]]; then
         ui_done 'Configuration complete. Tool installation skipped: offline mode.'
     else

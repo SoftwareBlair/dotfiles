@@ -97,7 +97,7 @@ ui_init
     network_probe() { echo 'Unexpected connection check' >&2; exit 1; }
     collect_setup_choices() { :; }
     show_setup_choices() { :; }
-    for helper in configure_git symlink_dotfiles uninstall revert_setup; do
+    for helper in configure_git symlink_dotfiles symlink_warp uninstall revert_setup; do
         main --dry-run -c "$helper" <<< y > /dev/null
     done
 )

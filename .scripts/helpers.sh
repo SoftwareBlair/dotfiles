@@ -111,6 +111,28 @@ symlink_dotfile() {
     ln -s "$source" "$target"
 }
 
+# Warp Stable keeps settings and portable data in separate XDG directories on Linux.
+# Share this mapping between setup and revert; link files, never the whole directory.
+warp_configuration_files() {
+    local config_directory data_directory relative
+    if [[ "$PLATFORM" == macos ]]; then
+        config_directory="$HOME/.warp" data_directory="$HOME/.warp"
+    else
+        config_directory="${XDG_CONFIG_HOME:-$HOME/.config}/warp-terminal"
+        data_directory="${XDG_DATA_HOME:-$HOME/.local/share}/warp-terminal"
+    fi
+    WARP_TARGETS=() WARP_SOURCES=()
+    if [[ -f "$DOTFILES_DIR/.warp/settings.toml" ]]; then
+        WARP_TARGETS+=("$config_directory/settings.toml")
+        WARP_SOURCES+=("$DOTFILES_DIR/.warp/settings.toml")
+    fi
+    for relative in "$DOTFILES_DIR/.warp/themes/"*.yaml "$DOTFILES_DIR/.warp/tab_configs/"*.toml; do
+        [[ -f "$relative" ]] || continue
+        WARP_TARGETS+=("$data_directory/${relative#"$DOTFILES_DIR/.warp/"}")
+        WARP_SOURCES+=("$relative")
+    done
+}
+
 unlink_dotfile() {
     local target="${2:-$HOME/$1}"
     if [[ -L "$target" && "$(readlink "$target")" == "$DOTFILES_DIR/$1" ]]; then
@@ -162,6 +184,14 @@ uninstall_target_unchanged() {
 }
 
 uninstall_configuration_label() {
+    local index
+    warp_configuration_files
+    for ((index=0; index<${#WARP_TARGETS[@]}; index++)); do
+        if [[ "$1" == "${WARP_TARGETS[$index]}" ]]; then
+            printf 'Warp %s' "${WARP_SOURCES[$index]#"$DOTFILES_DIR/.warp/"}"
+            return 0
+        fi
+    done
     case "$1" in
         "${XDG_CONFIG_HOME:-$HOME/.config}/zed/settings.json") printf 'Zed settings' ;;
         "${XDG_CONFIG_HOME:-$HOME/.config}/zed/themes/houston.json") printf 'Zed theme' ;;
@@ -179,6 +209,11 @@ plan_uninstall() {
     UNINSTALL_TARGETS=("${ZDOTDIR:-$HOME}/.zshrc" "${ZDOTDIR:-$HOME}/.zshenv" "${XDG_CONFIG_HOME:-$HOME/.config}/starship.toml" "${ZDOTDIR:-$HOME}/.zprofile" "${XDG_CONFIG_HOME:-$HOME/.config}/zed/settings.json" "${XDG_CONFIG_HOME:-$HOME/.config}/zed/themes/houston.json")
     UNINSTALL_SOURCES=("$DOTFILES_DIR/.zshrc" "$DOTFILES_DIR/.zshenv" "$DOTFILES_DIR/.config/starship.toml" "" "$DOTFILES_DIR/.config/zed/settings.json" "$DOTFILES_DIR/.config/zed/themes/houston.json")
     UNINSTALL_CONFIG_KINDS=(owned_file owned_file owned_file owned_file owned_file owned_file)
+    warp_configuration_files
+    UNINSTALL_TARGETS+=(${WARP_TARGETS[@]+"${WARP_TARGETS[@]}"})
+    UNINSTALL_SOURCES+=(${WARP_SOURCES[@]+"${WARP_SOURCES[@]}"})
+    local warp_target
+    for warp_target in ${WARP_TARGETS[@]+"${WARP_TARGETS[@]}"}; do UNINSTALL_CONFIG_KINDS+=(owned_file); done
     local zed_directory="${XDG_CONFIG_HOME:-$HOME/.config}/zed" directory_link
     for directory_link in "$zed_directory" "$zed_directory/themes"; do
         [[ -L "$directory_link" ]] || continue

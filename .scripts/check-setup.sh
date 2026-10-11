@@ -30,6 +30,7 @@ load_setup_fixture
 "${BASH}" "$CHECK_DIR/check-git.sh"
 "${BASH}" "$CHECK_DIR/check-flow.sh"
 "${BASH}" "$CHECK_DIR/check-install.sh"
+"${BASH}" "$CHECK_DIR/check-warp.sh"
 
 # Captured prompts must remain readable and honor NO_COLOR and dumb terminals.
 (
@@ -1247,7 +1248,7 @@ done
 PLATFORM=macos
 symlink_dotfiles
 [[ ! -e "$HOME/.warp" && ! -L "$HOME/.warp" ]]
-if rg -qi 'warp|raycast|visual-studio-code|code --wait' "$CHECK_DIR/setup.sh" "$CHECK_DIR/linux.sh" "$CHECK_DIR/helpers.sh"; then
+if rg -qi 'install_warp|raycast|visual-studio-code|code --wait' "$CHECK_DIR/setup.sh" "$CHECK_DIR/linux.sh" "$CHECK_DIR/helpers.sh"; then
     echo 'GUI setup references remain' >&2; exit 1
 fi
 echo 'Passed: environment isolation, distro detection, package routing, eza fallback, font installation, backups, repeat linking, XDG paths, Zsh startup, command validation, final confirmation, uninstall choices, package tracking.'
