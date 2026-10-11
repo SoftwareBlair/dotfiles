@@ -350,7 +350,7 @@ plan_uninstall() {
     done
 }
 
-revert_setup() {
+apply_uninstall_configuration() {
     local index target backup recovery
     local SETUP_STATE_FILE="${UNINSTALL_CONFIG_STATE_FILE:-$SETUP_STATE_FILE}"
     # Validate all targets before removing the first one.

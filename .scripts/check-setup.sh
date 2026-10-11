@@ -21,7 +21,7 @@ mkdir -p "$HOME"
 load_setup_fixture() {
     source "$CHECK_DIR/setup.sh"
     install_bun() { :; }
-    probe_tool_status() { TOOL_STATE=missing TOOL_VERSION='' TOOL_CACHED=false; }
+    probe_tool_status() { TOOL_STATE=missing; }
     network_probe() { NETWORK_STATE=online; }
 }
 load_setup_fixture
@@ -53,7 +53,7 @@ COLOR_CHECK
         ui_title 'Prompt check'
         ui_ask 'Continue?' '[y/N] default: cancel'
         ui_item 'Keep' 'path with %s and spaces'
-        PLATFORM=macos SETUP_PLANNED=true update_starship=n
+        PLATFORM=macos SETUP_PLANNED=true
         starship() { return 0; }
         install_starship
     ) > "$CHECK_TMP/prompt-output"
@@ -62,26 +62,20 @@ COLOR_CHECK
     rg -q 'Keep installed.*Starship' "$CHECK_TMP/prompt-output"
 )
 
-# Shared Homebrew installation preserves formula/cask arguments and update choices.
+# Homebrew uses formula/cask arguments and reuses installed tools.
 (
     PLATFORM=macos SETUP_PLANNED=true
-    fixture_installed=false fixture_update=n
+    fixture_installed=false
     homebrew_tool_present() { [[ "$fixture_installed" == true ]]; }
     brew() { printf '%s\n' "$*" >> "$CHECK_TMP/homebrew-helper-commands"; }
     for fixture_tool in starship eza font; do
-        install_homebrew_tool "$fixture_tool" "$fixture_tool" fixture_update > /dev/null
+        install_homebrew_tool "$fixture_tool" "$fixture_tool" > /dev/null
     done
     printf '%s\n' 'install starship' 'install eza' 'install --cask font-hack-nerd-font' > "$CHECK_TMP/homebrew-helper-expected"
     cmp "$CHECK_TMP/homebrew-helper-expected" "$CHECK_TMP/homebrew-helper-commands"
     fixture_installed=true
-    install_homebrew_tool font Font fixture_update > /dev/null
+    install_homebrew_tool font Font > /dev/null
     cmp "$CHECK_TMP/homebrew-helper-expected" "$CHECK_TMP/homebrew-helper-commands"
-    fixture_update=y
-    install_homebrew_tool font Font fixture_update > /dev/null
-    cmp "$CHECK_TMP/homebrew-helper-expected" "$CHECK_TMP/homebrew-helper-commands"
-    SETUP_PLANNED=false
-    install_homebrew_tool eza eza fixture_update <<< n > /dev/null
-    [[ "$(wc -l < "$CHECK_TMP/homebrew-helper-commands")" -eq 3 ]]
 )
 
 # Keep palette definitions out of callers; terminal controls such as clearing
@@ -116,8 +110,8 @@ COLOR_CHECK
 # Configuration values and symlink arrows align without widening Yes/No choices.
 (
     GIT_PLAN_NAME='Example User' GIT_PLAN_EMAIL='user@example.invalid'
-    GIT_PLAN_REBASE=true GIT_PLAN_EDITOR='' GIT_PLAN_SIGN=true
-    GIT_PLAN_PRUNE_TAGS=true GIT_PLAN_RERERE=true GIT_PLAN_GPG_PROGRAM=/usr/bin/gpg
+    GIT_PLAN_EDITOR='' GIT_PLAN_SIGN=true
+    GIT_PLAN_GPG_PROGRAM=/usr/bin/gpg
     ZED_PLAN_ENABLED=false ZED_PLAN_TARGETS=()
     show_git_choices > "$CHECK_TMP/aligned-git-output"
     awk '
@@ -833,9 +827,9 @@ OWNERSHIP_NVM
     rg -q 'update your system and retry setup.*sudo pacman -Syu' "$CHECK_TMP/troubleshooting-output"
 )
 
-# Git checkboxes validate a whole input before toggling and cancel on EOF.
+# Multi-select input validates all numbers before toggling and cancels on EOF.
 (
-    local_test_output="$CHECK_TMP/git-checkboxes"
+    local_test_output="$CHECK_TMP/selector-output"
     UI_SELECT_LABELS=(One Two Three Four)
     UI_SELECT_DETAILS=('first setting' 'second setting' 'third setting' 'fourth setting')
     UI_SELECT_CHOICES=(true true true true)
@@ -1085,8 +1079,7 @@ OWNERSHIP_NVM
 (
     PLATFORM=arch
     probe_tool_status() {
-        TOOL_VERSION=1.0.0 TOOL_CACHED=false
-        case "$1" in yarn) TOOL_STATE=missing ;; gh) TOOL_STATE=installed ;; pnpm) TOOL_STATE=installed ;; *) TOOL_STATE=installed ;; esac
+        if [[ "$1" == yarn ]]; then TOOL_STATE=missing; else TOOL_STATE=installed; fi
     }
     plan_tools <<< '' > "$CHECK_TMP/dependency-output"
     tool_selected yarn && tool_selected corepack && tool_selected node

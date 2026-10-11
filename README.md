@@ -293,7 +293,7 @@ bash .scripts/setup.sh --dry-run -c symlink_dotfiles
 | `install_hack_nerd_font` | Install Hack Nerd Font |
 | `install_homebrew` | Install Homebrew (macOS only) |
 | `install_xcode_command_line_tools` | Install Apple command-line tools (macOS only) |
-| `uninstall` / `revert_setup` | Revert configuration and optionally remove tools |
+| `uninstall` | Revert configuration and optionally remove tools |
 
 Add `--dry-run` before `-c` to preview any helper. Standalone `install_nvm` may
 update Corepack, Yarn and pnpm even if installed; use `install_dependencies` for

@@ -154,5 +154,3 @@ tool_dependency() {
 installation_status_text() {
     if [[ "$1" == missing ]]; then printf 'Not installed'; else printf 'Installed'; fi
 }
-
-tool_status_text() { installation_status_text "${TOOL_STATES[$1]}"; }

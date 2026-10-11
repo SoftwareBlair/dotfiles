@@ -121,7 +121,7 @@ for kind in owned_file git_config; do
         UNINSTALL_ACTIONS=(restore) UNINSTALL_BACKUPS=("$target.backup.fixture/original")
         UNINSTALL_TARGET_SIGNATURES=("$(uninstall_target_signature "$target")")
         UNINSTALL_BACKUP_SIGNATURES=("$(backup_signature "$target.backup.fixture/original")")
-        revert_setup > "$CHECK_TMP/recovery"
+        apply_uninstall_configuration > "$CHECK_TMP/recovery"
         [[ "$(cat "$target")" == 'historical config' && "$(cat "$target.backup.fixture/original")" == 'historical config' ]]
         copies=("$target".recovery.*/original)
         [[ "${#copies[@]}" == 1 ]]

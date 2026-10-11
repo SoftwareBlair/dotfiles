@@ -63,23 +63,11 @@ grep -q 'Keep unchanged.*go$' "$CHECK_TMP/grouped-review"
 grep -q '^Tool actions$' "$CHECK_TMP/review"
 grep -q '^Git settings$' "$CHECK_TMP/review"
 grep -q '^Configuration files$' "$CHECK_TMP/review"
-# Installed checks neither fetch updates nor execute package-manager shims.
+# Native availability and installation checks reuse installed packages.
 (
     source "$SCRIPT_DIR/tools.sh"
     package_installed() { [[ "$1" == github-cli ]]; }
-    curl() { echo 'Availability check contacted the network' >&2; exit 1; }
-    yarn() { echo 'Availability check executed Yarn' >&2; exit 1; }
-    pnpm() { echo 'Availability check executed pnpm' >&2; exit 1; }
     type() { return 1; }
-    export NVM_DIR="$HOME/.nvm"
-    mkdir -p "$NVM_DIR/versions/node/v24.0.0/bin"
-    printf 'nvm() { printf "v24.0.0\\n"; }\n' > "$NVM_DIR/nvm.sh"
-    for binary in node corepack yarn pnpm; do
-        printf '#!/bin/sh\nexit 99\n' > "$NVM_DIR/versions/node/v24.0.0/bin/$binary"
-        chmod +x "$NVM_DIR/versions/node/v24.0.0/bin/$binary"
-        probe_tool_status "$binary"
-        [[ "$TOOL_STATE" == installed ]]
-    done
     probe_tool_status gh
     [[ "$TOOL_STATE" == installed ]]
     probe_tool_status go
@@ -92,10 +80,11 @@ grep -q '^Configuration files$' "$CHECK_TMP/review"
 (
     collect_setup_choices() { UNINSTALL_PACKAGES=true; UNINSTALL_VALUES=(fixture); }
     show_setup_choices() { :; }
-    revert_setup() { :; }
+    apply_uninstall_configuration() { :; }
     remove_tracked_packages() { return 27; }
     if main -c uninstall <<< y > "$CHECK_TMP/failure" 2>&1; then exit 1; else [[ "$?" == 27 ]]; fi
 )
 grep -q 'Failed.*Remove selected packages and runtimes' "$CHECK_TMP/failure"
 grep -q 'preview a revert' "$CHECK_TMP/failure"
+! grep -q 'Revert complete' "$CHECK_TMP/failure"
 echo "Passed: simple Git choices, grouped tools, conservative revert, plain interaction and task failures (Bash $BASH_VERSION)."

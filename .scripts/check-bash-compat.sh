@@ -14,7 +14,7 @@ ui_init
 # Exercise the complete Mac planning path, including its empty package map.
 PLATFORM=macos
 xcode-select() { return 1; }
-probe_tool_status() { TOOL_STATE=missing TOOL_VERSION='' TOOL_CACHED=false; }
+probe_tool_status() { TOOL_STATE=missing; }
 collect_setup_choices full > "$CHECK_TMP/preview" <<'ANSWERS'
 none
 
@@ -42,8 +42,8 @@ run_with_sudo() { echo 'Unexpected package installation' >&2; return 1; }
 for PLATFORM in arch fedora debian; do install_linux_plugins > /dev/null; done
 
 # Formula installation must pass only the command and package, with no cask argument.
-PLATFORM=macos SETUP_PLANNED=true fixture_update=n
+PLATFORM=macos SETUP_PLANNED=true
 homebrew_tool_present() { return 1; }
 brew() { [[ "$#" == 2 && "$1" == install && "$2" == starship ]]; }
-install_homebrew_tool starship Starship fixture_update > /dev/null
+install_homebrew_tool starship Starship > /dev/null
 echo "Passed: Bash $BASH_VERSION empty-array compatibility."

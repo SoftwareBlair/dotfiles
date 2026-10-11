@@ -113,7 +113,7 @@ ui_tool_body() {
         [[ "${2:-}" == plain ]] || style="$UI_SUCCESS"
     fi
     printf '%b%-*s%b  ' "$style" "$UI_TOOL_NAME_WIDTH" "$label" "$reset"
-    printf '%b%s%b' "$state_style" "$(tool_status_text "$index")" "$reset"
+    printf '%b%s%b' "$state_style" "$(installation_status_text "${TOOL_STATES[$index]}")" "$reset"
 }
 
 ui_symlink() {

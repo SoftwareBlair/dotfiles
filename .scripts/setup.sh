@@ -119,7 +119,6 @@ plan_git_configuration() {
     show_recommended_git_settings
     plan_git_boolean GIT_PLAN_RECOMMENDED 'Apply these recommended Git settings?' \
         'Apply the settings shown above.' 'Leave those settings unchanged.' || return 1
-    GIT_PLAN_REBASE=true GIT_PLAN_PRUNE_TAGS=true GIT_PLAN_RERERE=true
     check_git_signing
     ui_value 'Signing' "$GIT_SIGNING_STATUS" "$UI_PROGRESS"
     local signing_default=false signing_hint='[y/N] default: no'
@@ -235,9 +234,9 @@ planned_git_settings() {
     "$emit" user.email "$GIT_PLAN_EMAIL" || return $?
     "$emit" core.editor "$GIT_PLAN_EDITOR" || return $?
     if [[ "${GIT_PLAN_RECOMMENDED:-true}" == true ]]; then
-        "$emit" pull.rebase "$GIT_PLAN_REBASE" || return $?
-        "$emit" fetch.pruneTags "$GIT_PLAN_PRUNE_TAGS" || return $?
-        "$emit" rerere.enabled "$GIT_PLAN_RERERE" || return $?
+        "$emit" pull.rebase true || return $?
+        "$emit" fetch.pruneTags true || return $?
+        "$emit" rerere.enabled true || return $?
         "$emit" init.defaultBranch main || return $?
         "$emit" alias.hist 'log --pretty=format:"%h %ad | %s%d [%an]" --graph --date=short' || return $?
     fi
@@ -800,7 +799,7 @@ collect_setup_choices() {
     case "$requested" in full|install_dependencies) plan_tools || return 1 ;; esac
     case "$requested" in symlink_warp) plan_warp_configuration || return 1 ;; esac
     case "$requested" in
-        uninstall|revert_setup)
+        uninstall)
             plan_uninstall || return 1
             plan_package_removal || return 1 ;;
     esac
@@ -820,7 +819,7 @@ show_setup_choices() {
     local UI_LABEL_WIDTH=0 UI_LINK_NAME_WIDTH=0
     ui_columns 'Overwrite without backup' 'Install prerequisites'
     ui_symlink_columns ${LINK_PLAN_TARGETS[@]+"${LINK_PLAN_TARGETS[@]}"} ${ZED_PLAN_TARGETS[@]+"${ZED_PLAN_TARGETS[@]}"}
-    if [[ "$requested" == uninstall || "$requested" == revert_setup ]]; then
+    if [[ "$requested" == uninstall ]]; then
         ui_symlink_columns ${UNINSTALL_TARGETS[@]+"${UNINSTALL_TARGETS[@]}"}
     fi
     ui_section 'Review & confirm'
@@ -844,7 +843,7 @@ show_setup_choices() {
         ui_section 'Git settings'
         ui_item 'Keep' 'Current Git settings'
     fi
-    if [[ "$requested" == uninstall || "$requested" == revert_setup ]]; then
+    if [[ "$requested" == uninstall ]]; then
         ui_section 'Configuration files'
         for ((index=0; index<${#UNINSTALL_TARGETS[@]}; index++)); do
             [[ "${UNINSTALL_CONFIG_VISIBLE[$index]:-true}" == true ]] || continue
@@ -933,7 +932,7 @@ main() {
         return 1
     fi
     ui_init
-    if [[ "$requested" == uninstall || "$requested" == revert_setup ]]; then
+    if [[ "$requested" == uninstall ]]; then
         ui_title 'Revert dotfiles setup'
     elif [[ "$requested" == symlink_warp ]]; then
         ui_title 'Link Warp configuration'
@@ -972,7 +971,7 @@ main() {
         while read -r proceed; do [[ -n "$proceed" ]] || break; printf '  Press Enter to exit.\n'; done
         return 0
     fi
-    if [[ "$requested" == uninstall || "$requested" == revert_setup ]]; then
+    if [[ "$requested" == uninstall ]]; then
         ui_ask 'Continue with reverting setup?' '[y/N] default: cancel' \
             'Apply the listed restore and removal actions.' 'Cancel without changes.'
     elif [[ "$requested" == symlink_warp ]]; then
@@ -989,7 +988,7 @@ main() {
     SETUP_PLANNED=true
     ui_section 'Applying changes'
     case "$requested" in
-        full|uninstall|revert_setup) ;;
+        full|uninstall) ;;
         *) ui_step 1 1 "${requested//_/ }" ;;
     esac
     local apply_result=0
@@ -1045,7 +1044,7 @@ main() {
     )
     apply_result=$?
     (( apply_result == 0 )) || return "$apply_result"
-    if [[ "$requested" == uninstall || "$requested" == revert_setup ]]; then
+    if [[ "$requested" == uninstall ]]; then
         ui_done 'Revert complete. Open a new terminal.'
     elif [[ "$requested" == symlink_warp ]]; then
         ui_done 'Warp configuration linked.'

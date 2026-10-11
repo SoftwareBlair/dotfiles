@@ -56,8 +56,8 @@ ui_init
     network_probe() { calls=$((calls+1)); NETWORK_STATE=offline; }
     package_installed() { return 0; }
     probe_tool_status() {
-        TOOL_STATE=missing TOOL_VERSION='' TOOL_CACHED=false
-        if [[ "$1" == gh ]]; then TOOL_STATE=installed TOOL_VERSION=1.0.0 TOOL_CACHED=true; fi
+        TOOL_STATE=missing
+        if [[ "$1" == gh ]]; then TOOL_STATE=installed; fi
     }
     ui_tool_selector() { echo 'Unexpected offline tool selection' >&2; exit 1; }
     install_dependencies() { echo 'Unexpected installation' >&2; exit 1; }
@@ -97,7 +97,7 @@ ui_init
     network_probe() { echo 'Unexpected connection check' >&2; exit 1; }
     collect_setup_choices() { :; }
     show_setup_choices() { :; }
-    for helper in configure_git symlink_dotfiles symlink_warp uninstall revert_setup; do
+    for helper in configure_git symlink_dotfiles symlink_warp uninstall; do
         main --dry-run -c "$helper" <<< y > /dev/null
     done
 )

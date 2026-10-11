@@ -101,7 +101,7 @@ PLATFORM=arch
 plan_uninstall <<< $'all\n' > /dev/null
 rm "$HOME/.zshenv"
 printf 'new personal environment\n' > "$HOME/.zshenv"
-if revert_setup > /dev/null 2>&1; then exit 1; fi
+if apply_uninstall_configuration > /dev/null 2>&1; then exit 1; fi
 [[ -L "$HOME/.zshrc" ]]
 
 # A changed backup is never silently restored over an approved target.
@@ -111,7 +111,7 @@ mkdir -p "$HOME/.zshrc.backup.new"
 printf 'backup before planning\n' > "$HOME/.zshrc.backup.new/original"
 plan_uninstall <<< $'all\n' > /dev/null
 printf 'backup after planning\n' > "$HOME/.zshrc.backup.new/original"
-if revert_setup > /dev/null 2>&1; then exit 1; fi
+if apply_uninstall_configuration > /dev/null 2>&1; then exit 1; fi
 [[ -L "$HOME/.zshrc" ]]
 
 # Changed parent symlinks must not redirect NVM cleanup into another directory.
@@ -156,7 +156,7 @@ remove_tracked_packages > /dev/null
     plan_uninstall <<< $'all\n\n2' > /dev/null
     rm "$HOME/.zshrc"
     printf 'edited after planning\n' > "$HOME/.zshrc"
-    if revert_setup > /dev/null 2>&1; then exit 1; fi
+    if apply_uninstall_configuration > /dev/null 2>&1; then exit 1; fi
     [[ "$(cat "$HOME/.zshrc")" == 'edited after planning' ]]
     # A regular personal file can also be explicitly replaced by a chosen backup.
     main -c uninstall <<< $'all\n\n2\ny' > /dev/null
@@ -309,14 +309,4 @@ for zed_case in settings theme themes_directory configuration_directory; do
 )
 done
 
-# Package-removal failures must return failure and never claim revert completed.
-(
-    collect_setup_choices() { :; }
-    show_setup_choices() { :; }
-    revert_setup() { :; }
-    remove_tracked_packages() { return 27; }
-    if main -c uninstall <<< y > "$CHECK_TMP/failed-removal"; then exit 1
-    else [[ "$?" == 27 ]]; fi
-    ! grep -q 'Revert complete' "$CHECK_TMP/failed-removal"
-)
 echo "Passed: setup/revert round trip, Git rollback, partial writes, cancellation and ownership guards (Bash $BASH_VERSION)."

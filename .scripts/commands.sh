@@ -7,7 +7,6 @@ helper_commands() {
     "$emit" symlink_dotfiles 'Configuration and revert helpers' symlink_dotfiles symlink_dotfiles 'Link shell files and optionally create .zprofile.' '' || return $?
     "$emit" symlink_warp 'Configuration and revert helpers' symlink_warp symlink_warp 'Link Warp settings, themes and tab configs.' '' || return $?
     "$emit" uninstall 'Configuration and revert helpers' apply_uninstall_setup apply_uninstall_setup 'Choose backups to restore and optional package removal.' '' || return $?
-    "$emit" revert_setup 'Configuration and revert helpers' apply_uninstall_setup apply_uninstall_setup 'Alias for uninstall.' '' || return $?
     "$emit" install_dependencies 'Tool helpers' apply_dependency_setup apply_dependency_setup 'Choose terminal tools and runtimes to install.' '' || return $?
     "$emit" install_nvm 'Tool helpers' install_nvm install_nvm 'Set up NVM and default Node; provision Corepack, Yarn and pnpm.' 'node corepack yarn pnpm' || return $?
     "$emit" install_github_cli 'Tool helpers' install_github_cli install_github_cli 'Install GitHub CLI.' gh || return $?
@@ -21,13 +20,13 @@ helper_commands() {
 
 helper_command_entry() {
     [[ "$1" == "$helper_requested" ]] || return 0
-    HELPER_FOUND=true HELPER_DESCRIPTION="$5" HELPER_TOOLS="$6"
+    HELPER_FOUND=true HELPER_TOOLS="$6"
     if [[ "$PLATFORM" == macos ]]; then HELPER_FUNCTION="$3"; else HELPER_FUNCTION="$4"; fi
 }
 
 lookup_helper_command() {
     local helper_requested="$1"
-    HELPER_FOUND=false HELPER_FUNCTION='' HELPER_DESCRIPTION='' HELPER_TOOLS=''
+    HELPER_FOUND=false HELPER_FUNCTION='' HELPER_TOOLS=''
     helper_commands helper_command_entry || return $?
     [[ "$HELPER_FOUND" == true ]]
 }
@@ -62,7 +61,7 @@ apply_uninstall_setup() {
     if [[ "$UNINSTALL_PACKAGES" == true ]] && (( ${#UNINSTALL_VALUES[@]} > 0 )); then revert_steps=2; fi
     APPLY_TASK='Restore backups and remove configuration'
     ui_step 1 "$revert_steps" "$APPLY_TASK"
-    revert_setup || return $?
+    apply_uninstall_configuration || return $?
     if (( revert_steps == 2 )); then
         APPLY_TASK='Remove selected packages and runtimes'
         ui_step 2 2 "$APPLY_TASK"
