@@ -31,7 +31,8 @@ Tool selection comes next. Missing tools start selected; installed
 tools and available updates are optional. Use Up/Down to move, Space to toggle a tool, and Enter to accept the list. Press `a`
 to select all, `n` to clear optional tools, or `q` to cancel. Plain terminals and
 scripted input use numbers separated by spaces or commas, `all`, and `none`.
-Required prerequisites are highlighted in mint and stay selected. Zsh autosuggestions, syntax
+Required prerequisites are highlighted in mint and stay selected. Git LFS is an
+optional tool. Zsh autosuggestions, syntax
 highlighting and z have separate choices, as do Node, Corepack, Yarn, pnpm and Bun.
 In this setup, Yarn and pnpm require Corepack and Node; Corepack requires Node.
 Selecting a dependent tool selects its prerequisites. Deselecting Node or
@@ -64,8 +65,10 @@ configuration links. Review & confirm has no step counter. Applying changes show
 progress for each task. Downloads use an animation in interactive terminals;
 plain output shows labels instead.
 
-A dry run asks the same questions and shows the same plan. The final confirmation
-ends the preview without changing packages, files or settings. To preview a
+Planning errors stop with a failure status; explicit cancellation leaves the machine
+unchanged. A dry run asks the setup questions and shows the same plan. At the end, press
+Enter to exit; there is no final Yes/No question. Packages, files and settings
+remain unchanged. To preview a
 revert, run `bash .scripts/setup.sh --dry-run -c uninstall`.
 
 Colors are enabled in interactive terminals. The UI uses the shared RGB palette
@@ -73,8 +76,23 @@ in `.zsh/colors.zsh`:
 `#AD5DCA` for section titles, `#FFC368` for steps, `#22C0CD` for values,
 `#A0A5AF` for hints, and `#14D38D` for repo link paths and
 completion messages. Use a terminal with true-color support. Set `NO_COLOR=1`
-for plain output; redirected output and terminals with `TERM=dumb` also use plain
-text.
+to remove colors. Add `--plain` for numbered selections and static output in a
+terminal. Redirected output and terminals with `TERM=dumb` also use plain text.
+Tool choices are grouped into terminal tools, languages, Node tooling and containers.
+Use `b` for terminal tools or `d` for terminal tools plus Go, Python and Node.
+Presets replace optional selections; you can still toggle each tool separately.
+Required prerequisites remain included.
+
+At the final review, enter `tools`, `git` or `shell` to revisit setup choices.
+Uninstall accepts `config` or `packages`. Other sections keep their answers.
+When editing Git details, Enter keeps the reviewed name, email and editor;
+enter `-` for the editor to leave that setting unchanged. Enter exits a dry run.
+
+Completion lists completed stages and relevant next steps. On failure, setup
+reports the failed stage, completed stages and a command to preview a revert.
+The installation record tracks tools actually added; retrying setup reuses
+existing installations.
+
 Shell helpers use that palette too. Starship styles reference named colors in
 its `[palettes.dotfiles]` table.
 
@@ -90,7 +108,8 @@ Setup leaves your login shell and terminal font unchanged.
 ## Installed tools
 
 The following tools are available in the multi-select list. Setup installs only
-the selected tools and their dependencies, plus required prerequisites.
+the selected tools and their dependencies, plus required prerequisites. Git LFS
+is available on all supported systems through the native package manager.
 
 | System | Package manager | Setup behavior |
 | --- | --- | --- |
@@ -248,8 +267,22 @@ accept numbers, `all`, and `none`. Selected settings are set to true; deselected
 settings are set to false. Signing requires a working signing key.
 For OpenPGP signing, setup detects the GPG executable and sets `gpg.program` when
 no program is already configured. It keeps existing signing formats and programs.
-If GPG is missing, setup explains that it must be installed before signing works.
-It does not install GPG or create keys.
+Setup checks the signing program and, for an existing OpenPGP keyring, looks for
+an eligible secret key without unlocking keys or starting an agent. Finding a key
+does not prove that signing works. Missing or unverified signing setup is shown
+in the final review, with a choice to keep signing enabled (the default) or defer
+it by setting `commit.gpgsign=false`. SSH and X.509 signing readiness remains
+unverified. Setup does not install GPG or create keys.
+
+Terminal editors such as Vim, Neovim and Nano keep their blocking command without
+an added `--wait`. Known GUI editors such as Zed offer `--wait` with a Yes default;
+unknown editors default to keeping the entered command. An existing `--wait` flag
+is kept without adding another. Blank Git names and emails are retried, and Yes/No
+questions reject invalid answers without discarding earlier choices.
+
+Git LFS filters are configured only when Git LFS is installed or selected for
+installation. Otherwise existing LFS settings are kept unchanged. If the selected
+Git LFS installation fails, setup stops before adding its filters.
 
 Tag pruning takes effect when pruning is enabled through `--prune`, `fetch.prune`
 or remote settings; it can delete local tags absent from the remote. Setup leaves
@@ -269,18 +302,63 @@ still depend on your terminal settings.
 bash .scripts/setup.sh -c uninstall
 ```
 
-Uninstall checks the shell files and any Starship links from earlier setup
-versions managed by this repo for backups.
-It lists available backups newest first, with dates and times, and asks whether
-to restore one. If there are several, choose a backup by number. Enter selects
-the newest. Declining removes the repo link and keeps the backups. Files or links
-from another configuration stay in place.
+Run uninstall from the checkout used for setup. If your shell links point to
+another checkout with an installation record, uninstall offers to use that
+record for tool selection. Declining keeps those tools. Without a record,
+uninstall keeps packages because it cannot determine which ones setup added.
 
-Uninstall removes an unchanged `.zprofile` created by setup. If you have edited
-it, uninstall keeps it.
+The first step is a multi-select of configuration actions. Choose Restore to
+replace a file or link with a backup, or Remove link to undo a symlink without
+changing its source file. These choices are mutually exclusive for each file.
+Nothing starts selected. Deselect both actions to keep the current configuration.
+Only selected restores need a backup review; kept files appear in the final plan.
+Zed settings and theme links appear by name. If the Zed configuration or themes
+directory itself is a symlink, uninstall offers to remove that directory link
+instead of touching files inside its source. Regular personal Zed files are kept.
 
-It then asks whether to also uninstall packages added by setup. The default is
-configuration-only. Review the summary and confirm before any changes start.
+Use Up/Down and Space to select actions, then Enter to continue. In plain input
+mode, enter numbers to toggle selections. `all` selects restoration when a backup
+exists and removal otherwise; `none` clears every selection. Press Enter on an
+empty line to continue. Use `r` to select available restores or `l` to select
+link/file removals; each shortcut replaces the previous selections.
+
+Backups are offered even for edited files or links to another checkout. They
+are listed newest first, with dates and times. If there are several, choose a
+backup by number; Enter selects the newest. All historical backups, including
+the selected one, remain in place after restoration. Before replacing an existing
+file or link, revert saves it in a sibling `<filename>.recovery.XXXXXX/original`
+and prints that path. Recovery copies are kept separately from the historical
+backup chooser. For personal Git or NVM symlinks, the recovery copy contains the
+previous file contents; `link-target` records the original symlink destination.
+Configuration directories are kept rather than replaced with a backup.
+
+The final review shows colored file actions and symlink arrows. Files with no
+existing configuration or backup are omitted. An unchanged `.zprofile` created
+by setup can be selected for removal; edited profiles are kept.
+
+New Git changes are recorded too. For an unchanged Git file with a backup,
+uninstall asks whether to restore the complete file. The default keeps current
+settings and backups. If setup created the file without a backup, uninstall can
+remove it. Git files edited after setup are kept unless you choose a backup.
+Restoration preserves personal
+symlinks. Git backups from older setups can also be restored without an ownership
+record. Without a backup or ownership record, existing Git settings are kept.
+
+If setup updates an existing NVM default alias, it backs up that file and offers
+the same restoration choice. Node versions that existed before setup are kept.
+
+Before removing configuration, uninstall checks every planned target and selected
+backup again. If either has changed, it stops before removing configuration.
+
+It then lists recorded packages, runtimes and installed files in a multi-select.
+Use Space to select individual installations for removal, then Enter to continue.
+Nothing starts selected, so continuing without selections reverts configuration
+only. The same number controls work in plain input mode. Required support files
+are kept when a Node version is retained. Review the summary and confirm before
+any changes start.
+The selection list loads before file inspection. Only selected installations are
+checked, with a progress bar; removal verifies their inventories again before
+deleting anything.
 Setup records the packages it explicitly installs, new Node versions, Corepack
 and individual tool/font files. Uninstall uses those records to decide what it
 can remove. It keeps an existing Node version even if setup created its default
@@ -306,8 +384,8 @@ keys and sources, and package caches remain. Uninstall keeps Docker data.
 Installation records live under `${XDG_STATE_HOME:-$HOME/.local/state}/dotfiles`,
 with separate records for each checkout location. Keep the checkout and state
 directory in place. Uninstall cannot safely remove earlier installations that
-have no record. It keeps Git settings. To revert Git changes, restore the
-corresponding backup manually. Backups you decline to restore remain available.
+have no record. Git backups from older setup versions can be restored manually.
+Backups you decline to restore remain available.
 
 ## Run individual steps
 
@@ -349,6 +427,11 @@ external fixture files stay unchanged when Zsh, XDG, NVM and Git paths are
 inherited from the environment.
 
 These checks do not run full installations on Fedora, Debian or macOS.
+
+`bash .scripts/check-revert.sh` exercises setup followed by revert against real
+files and Git in a temporary home. It covers backup restoration, partial Git
+writes, dry runs, cancellation, later edits and replacement symlinks. No packages
+are installed or removed.
 
 To check empty-array handling in setup planning, package tracking and selectors,
 run `bash .scripts/check-bash-compat.sh`. Use a Bash 3.2 executable in place of

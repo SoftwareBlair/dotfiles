@@ -14,6 +14,7 @@ tool_package_map() {
         download) TOOL_NATIVE_PACKAGES=(curl ca-certificates) ;;
         gh)
             if [[ "$PLATFORM" == arch ]]; then TOOL_NATIVE_PACKAGES=(github-cli); else TOOL_NATIVE_PACKAGES=(gh); fi ;;
+        lfs) TOOL_NATIVE_PACKAGES=(git-lfs) ;;
         go)
             case "$PLATFORM" in fedora) TOOL_NATIVE_PACKAGES=(golang) ;; debian) TOOL_NATIVE_PACKAGES=(golang-go) ;; *) TOOL_NATIVE_PACKAGES=(go) ;; esac ;;
         python)

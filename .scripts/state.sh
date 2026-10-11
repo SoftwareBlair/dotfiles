@@ -10,7 +10,7 @@ track_install() {
     [[ "${TRACK_INSTALLS:-false}" == true ]] || return 0
     local kind="$1" value="$2" entry
     entry="$(printf '%s\t%s' "$kind" "$value")"
-    mkdir -p "$(dirname "$SETUP_STATE_FILE")"
+    mkdir -p "$(dirname "$SETUP_STATE_FILE")" || return $?
     if [[ ! -f "$SETUP_STATE_FILE" ]] || ! grep -Fxq -- "$entry" "$SETUP_STATE_FILE"; then
         printf '%s\n' "$entry" >> "$SETUP_STATE_FILE"
     fi
@@ -35,7 +35,7 @@ begin_install_tracking() {
     TRACK_INSTALLS=true
     local packages=() candidates=() package id found existing
     TRACK_MISSING_PACKAGES=()
-    for id in prerequisites go python gh starship eza autosuggestions highlighting z font bun docker; do
+    for id in prerequisites go python gh lfs starship eza autosuggestions highlighting z font bun docker; do
         if [[ "$id" != prerequisites ]]; then tool_selected "$id" || continue; fi
         tool_package_map "$id"
         candidates=(${TOOL_SUPPORT_PACKAGES[@]+"${TOOL_SUPPORT_PACKAGES[@]}"})
@@ -67,9 +67,32 @@ artifact_manifest() {
     ARTIFACT_MANIFEST="${SETUP_STATE_FILE%/*}/${identity%% *}.manifest"
 }
 
+# POSIX cksum accepts multiple files. Keep the existing manifest format while
+# amortizing process startup across a batch; names are taken from our arguments.
+inventory_checksum_batch() {
+    local root="$1" line digest bytes ignored path relative
+    shift
+    cksum "$@" | while IFS= read -r line; do
+        path="$1"; shift
+        line="${line#\\}"
+        read -r digest bytes ignored <<< "$line"
+        [[ "$digest" =~ ^[0-9]+$ && "$bytes" =~ ^[0-9]+$ ]] || return 1
+        relative="${path#"$root"/}"
+        printf '%s\t%s %s\n' "$relative" "$digest" "$bytes"
+    done
+}
+
+inventory_paths() {
+    if [[ "$1" == nvm_files ]]; then
+        find "$2" \( -path "$2/versions" -o -path "$2/.cache" \) -prune -o \( -type f -o -type l \) -print0
+    else find "$2" \( -type f -o -type l \) -print0; fi
+}
+
 tree_inventory() {
     local kind="$1" directory="$2" path relative digest
+    local files=()
     [[ -d "$directory" ]] || return 0
+    {
     while IFS= read -r -d '' path; do
         relative="${path#"$directory"/}"
         if [[ "$kind" == nvm_files ]]; then
@@ -78,11 +101,17 @@ tree_inventory() {
         [[ "$relative" != *$'\t'* && "$relative" != *$'\n'* ]] || return 1
         if [[ -L "$path" ]]; then
             digest="$(readlink "$path" | cksum)"
+            printf '%s\t%s\n' "$relative" "$digest"
         else
-            digest="$(cksum < "$path")"
+            files+=("$path")
+            if (( ${#files[@]} >= 128 )); then
+                inventory_checksum_batch "$directory" "${files[@]}" || return $?
+                files=()
+            fi
         fi
-        printf '%s\t%s\n' "$relative" "$digest"
-    done < <(find "$directory" \( -type f -o -type l \) -print0) | LC_ALL=C sort
+    done < <(inventory_paths "$kind" "$directory")
+    if (( ${#files[@]} > 0 )); then inventory_checksum_batch "$directory" "${files[@]}" || return $?; fi
+    } | LC_ALL=C sort
 }
 
 track_tree() {
@@ -100,6 +129,21 @@ track_owned_file() {
     cksum < "$1" > "$ARTIFACT_MANIFEST"
 }
 
+# Include the link destination when a Git config is reached through a symlink.
+configuration_signature() {
+    [[ -f "$1" ]] || { printf 'missing'; return 0; }
+    { cksum < "$1"; if [[ -L "$1" ]]; then readlink "$1"; fi; } | cksum
+}
+
+track_configuration() {
+    local kind="$1" target="$2"
+    setup_state_file
+    local TRACK_INSTALLS=true
+    track_install "$kind" "$target" || return $?
+    artifact_manifest "$kind" "$target"
+    configuration_signature "$target" > "$ARTIFACT_MANIFEST"
+}
+
 tree_changed() {
     artifact_manifest "$1" "$2"
     [[ -f "$ARTIFACT_MANIFEST" ]] || return 0
@@ -110,17 +154,45 @@ forget_install() {
     local entry temporary
     entry="$(printf '%s\t%s' "$1" "$2")"
     [[ -f "$SETUP_STATE_FILE" ]] || return 0
-    temporary="$(mktemp "${SETUP_STATE_FILE}.XXXXXX")"
+    temporary="$(mktemp "${SETUP_STATE_FILE}.XXXXXX")" || return $?
     # grep returns 1 when the resulting ledger is empty.
-    grep -Fxv -- "$entry" "$SETUP_STATE_FILE" > "$temporary" || [[ $? == 1 ]]
-    mv "$temporary" "$SETUP_STATE_FILE"
+    grep -Fxv -- "$entry" "$SETUP_STATE_FILE" > "$temporary" || { [[ $? == 1 ]] || return 1; }
+    mv "$temporary" "$SETUP_STATE_FILE" || return $?
     artifact_manifest "$1" "$2"
-    [[ ! -f "$ARTIFACT_MANIFEST" ]] || rm -- "$ARTIFACT_MANIFEST"
-    [[ -s "$SETUP_STATE_FILE" ]] || rm -- "$SETUP_STATE_FILE"
+    [[ ! -f "$ARTIFACT_MANIFEST" ]] || rm -- "$ARTIFACT_MANIFEST" || return $?
+    [[ -s "$SETUP_STATE_FILE" ]] || rm -- "$SETUP_STATE_FILE" || return $?
+}
+
+uninstall_tool_label() {
+    local kind="$1" value="$2" id package
+    case "$kind" in
+        node) printf 'Node %s' "${value##*/}"; return ;;
+        corepack) tool_label corepack; return ;;
+        nvm_files) printf 'Node: NVM support files'; return ;;
+    esac
+    for id in gh lfs starship eza font autosuggestions highlighting z go python bun docker; do
+        if [[ "$kind" == "$PLATFORM" ]]; then
+            tool_package_map "$id"
+            for package in ${TOOL_NATIVE_PACKAGES[@]+"${TOOL_NATIVE_PACKAGES[@]}"}; do
+                if [[ "$package" == "$value" ]]; then tool_label "$id"; return; fi
+            done
+        else
+            case "$id:${value##*/}" in
+                starship:starship|bun:bun|z:z|autosuggestions:zsh-autosuggestions|highlighting:zsh-syntax-highlighting|font:*Hack*Nerd*) tool_label "$id"; return ;;
+            esac
+        fi
+    done
+    case "$kind" in
+        "$PLATFORM") printf 'Support package: %s' "$value" ;;
+        *) printf 'Support files: %s' "${value##*/}" ;;
+    esac
 }
 
 plan_package_removal() {
     local UI_LABEL_WIDTH=0
+    local previous_values=(${UNINSTALL_VALUES[@]+"${UNINSTALL_VALUES[@]}"})
+    local previous_kinds=(${UNINSTALL_KINDS[@]+"${UNINSTALL_KINDS[@]}"})
+    local previous_actions=(${UNINSTALL_PACKAGE_ACTIONS[@]+"${UNINSTALL_PACKAGE_ACTIONS[@]}"})
     ui_columns 'Changed installation'
     setup_state_file
     UNINSTALL_PACKAGES=false
@@ -128,84 +200,156 @@ plan_package_removal() {
     UNINSTALL_VALUES=()
     UNINSTALL_PACKAGE_ACTIONS=()
     UNINSTALL_TREE_SNAPSHOTS=()
-    local choice kind value action index other version retained changed_count=0
+    local choice kind value action index other version retained existing configuration_file current_inventory changed_count=0
     local changed=()
     ui_section 'Packages and runtimes' 1
-    ui_ask 'Also uninstall packages added by this setup?' '[y/N] default: revert configuration only' \
-        'Include recorded packages and runtimes in the removal plan.' \
-        'Revert configuration only; keep installed packages and runtimes.'
-    read -r choice || return 1
-    if [[ ! "$choice" =~ ^[Yy]$ ]]; then
-        return 0
-    fi
-    UNINSTALL_PACKAGES=true
+    ui_value 'Scope' 'Only recorded setup installations can be removed.'
+    ui_value 'Read only' 'Your choices build the plan. Removal waits for final confirmation.' "$UI_SUCCESS"
     if [[ ! -f "$SETUP_STATE_FILE" ]]; then
-        echo 'No recorded installations found; pre-existing packages will be kept.'
+        local linked source_checkout record identity
+        for existing in "${ZDOTDIR:-$HOME}/.zshrc" "${ZDOTDIR:-$HOME}/.zshenv"; do
+            [[ -L "$existing" ]] || continue
+            linked="$(readlink "$existing")"
+            [[ "$linked" == /* && "${linked##*/}" == "${existing##*/}" ]] || continue
+            source_checkout="${linked%/*}"
+            identity="$(printf %s "$source_checkout" | cksum)"
+            record="${XDG_STATE_HOME:-$HOME/.local/state}/dotfiles/${identity%% *}/installed.tsv"
+            [[ -f "$record" ]] || continue
+            ui_value 'Setup checkout' "$source_checkout"
+            ui_ask 'Use the installation record from this linked checkout?' '[y/N] default: keep its tools' \
+                'List its recorded tools for individual uninstall selection.' \
+                'Keep its tools; continue without using this record.'
+            ui_read_boolean choice false || return 1
+            if [[ "$choice" == true ]]; then SETUP_STATE_FILE="$record"; fi
+            break
+        done
+    fi
+    if [[ ! -f "$SETUP_STATE_FILE" ]]; then
+        ui_value 'Keep unchanged' 'No installation record for this checkout; package ownership cannot be determined.' "$UI_PROGRESS"
+        ui_value 'Record location' "$SETUP_STATE_FILE" "$UI_MUTED"
+        printf '  If setup ran from another checkout, run uninstall there to use its installation record.\n'
         return 0
     fi
     while IFS=$'\t' read -r kind value; do
         [[ -n "$value" ]] || continue
+        if [[ "$kind" == owned_file ]]; then
+            configuration_file=false
+            for existing in ${UNINSTALL_TARGETS[@]+"${UNINSTALL_TARGETS[@]}"}; do
+                if [[ "$value" == "$existing" ]]; then configuration_file=true; break; fi
+            done
+            [[ "$configuration_file" == false ]] || continue
+        fi
         case "$kind" in
             "$PLATFORM"|file|directory|corepack|node|nvm_files|tree|owned_file)
                 UNINSTALL_KINDS+=("$kind")
                 UNINSTALL_VALUES+=("$value") ;;
         esac
     done < "$SETUP_STATE_FILE"
+    if (( ${#UNINSTALL_VALUES[@]} == 0 )); then
+        ui_value 'Keep unchanged' 'No recorded packages or runtimes to remove.' "$UI_MUTED"
+        return 0
+    fi
+    for ((index=0; index<${#UNINSTALL_VALUES[@]}; index++)); do
+        changed+=(false) UNINSTALL_TREE_SNAPSHOTS+=("")
+    done
+    local UI_SELECT_LABELS=() UI_SELECT_DETAILS=() UI_SELECT_CHOICES=() label
     for ((index=0; index<${#UNINSTALL_VALUES[@]}; index++)); do
         kind="${UNINSTALL_KINDS[$index]}" value="${UNINSTALL_VALUES[$index]}"
-        changed+=(false)
+        label="$(uninstall_tool_label "$kind" "$value")"
+        UI_SELECT_LABELS+=("$label")
+        UI_SELECT_DETAILS+=("$value")
+        choice=false
+        if [[ "${REVIEW_EDITING:-false}" == true ]]; then
+            for ((other=0; other<${#previous_values[@]}; other++)); do
+                if [[ "${previous_values[$other]}" == "$value" && "${previous_kinds[$other]}" == "$kind" && "${previous_actions[$other]}" == remove ]]; then choice=true; fi
+            done
+        fi
+        UI_SELECT_CHOICES+=("$choice")
+    done
+    ui_step 1 1 'Select installations to uninstall'
+    UI_TOTAL=0
+    ui_item 'Selected' 'Uninstall selected recorded installations after final confirmation.'
+    ui_item 'Unselected' 'Keep these installations. Nothing starts selected.'
+    ui_item 'Dependencies' 'Support files required by retained Node versions are kept.'
+    ui_multiselect || return 1
+    changed_count=0
+    local selected_count=0 inspected=0
+    for choice in ${UI_SELECT_CHOICES[@]+"${UI_SELECT_CHOICES[@]}"}; do
+        if [[ "$choice" == true ]]; then selected_count=$((selected_count+1)); fi
+    done
+    if (( selected_count > 0 )); then
+        ui_scan_section 'Inspecting selected installations' "$selected_count"
+        ui_value 'Read only' 'Checking for changes before building the removal plan.' "$UI_SUCCESS"
+    fi
+    for ((index=0; index<${#UNINSTALL_VALUES[@]}; index++)); do
+        [[ "${UI_SELECT_CHOICES[$index]}" == true ]] || continue
+        kind="${UNINSTALL_KINDS[$index]}" value="${UNINSTALL_VALUES[$index]}"
         case "$kind" in
             node|tree)
-                UNINSTALL_TREE_SNAPSHOTS+=("$(tree_inventory "$kind" "$value")")
+                UNINSTALL_TREE_SNAPSHOTS[$index]="$(tree_inventory "$kind" "$value")" || return $?
                 artifact_manifest "$kind" "$value"
                 if [[ -d "$value" ]] && { [[ ! -f "$ARTIFACT_MANIFEST" ]] ||
                     [[ "${UNINSTALL_TREE_SNAPSHOTS[$index]}" != "$(cat "$ARTIFACT_MANIFEST")" ]]; }; then
                     changed[$index]=true
-                    changed_count=$((changed_count + 1))
+                    changed_count=$((changed_count+1))
                 fi ;;
-            *) UNINSTALL_TREE_SNAPSHOTS+=("") ;;
         esac
+        inspected=$((inspected+1))
+        ui_scan_progress "$inspected" "$selected_count"
     done
     if (( changed_count > 0 )); then ui_section 'Changed installations' "$changed_count"; fi
     for ((index=0; index<${#UNINSTALL_VALUES[@]}; index++)); do
         kind="${UNINSTALL_KINDS[$index]}" value="${UNINSTALL_VALUES[$index]}" action=remove
+        if [[ "${UI_SELECT_CHOICES[$index]}" != true ]]; then
+            UNINSTALL_PACKAGE_ACTIONS+=(keep)
+            continue
+        fi
         case "$kind" in
             owned_file)
                 artifact_manifest "$kind" "$value"
-                if [[ -f "$value" ]] && { [[ ! -f "$ARTIFACT_MANIFEST" ]] || [[ "$(cksum < "$value")" != "$(cat "$ARTIFACT_MANIFEST")" ]]; }; then
-                    echo "Keeping changed file: $value"
+                if [[ -L "$value" ]] || { [[ -f "$value" ]] && { [[ ! -f "$ARTIFACT_MANIFEST" ]] || [[ "$(cksum < "$value")" != "$(cat "$ARTIFACT_MANIFEST")" ]]; }; }; then
+                    ui_value 'Keep changed file' "$value" "$UI_PROGRESS"
                     action=keep
                 fi ;;
             node|tree)
                 if [[ "${changed[$index]}" == true ]]; then
-                    ui_item 'Changed installation' "$value"
+                    ui_value 'Changed installation' "$value" "$UI_PROGRESS"
                     ui_ask 'Keep this installation?' '[Y/n] default: keep' \
                         'Preserve this installation, including its changed or added contents.' \
                         'Remove this installation, including its changed or added contents.'
-                    read -r choice || return 1
-                    [[ "$choice" =~ ^[Nn]$ ]] || action=keep
+                    ui_read_boolean choice true || return 1
+                    [[ "$choice" == false ]] || action=keep
                 fi ;;
             directory)
                 # Legacy records provide no inventory; only empty dirs are safe.
                 if [[ -d "$value" && -n "$(ls -A "$value")" ]]; then
-                    echo "Keeping legacy directory without an inventory: $value"
+                    ui_value 'Keep untracked contents' "$value" "$UI_MUTED"
                     action=keep
                 fi ;;
         esac
         UNINSTALL_PACKAGE_ACTIONS+=("$action")
     done
-    # Preserve the inventory seen before any interactive questions. New contents
-    # arriving while another question is answered never become approved removals.
+    # Recheck selected removals only if changed-installation questions introduced
+    # a pause. The apply phase independently verifies the approved snapshots.
+    if (( changed_count > 0 )); then
     for ((index=0; index<${#UNINSTALL_VALUES[@]}; index++)); do
+        [[ "${UNINSTALL_PACKAGE_ACTIONS[$index]}" == remove ]] || continue
         kind="${UNINSTALL_KINDS[$index]}" value="${UNINSTALL_VALUES[$index]}"
         case "$kind" in
             node|tree)
-                if [[ "$(tree_inventory "$kind" "$value")" != "${UNINSTALL_TREE_SNAPSHOTS[$index]}" ]]; then
+                ui_value 'Rechecking' "$value"
+                if ! current_inventory="$(tree_inventory "$kind" "$value")"; then
+                    UNINSTALL_PACKAGE_ACTIONS[$index]=keep
+                    ui_value 'Keep unchanged' "$value could not be verified" "$UI_PROGRESS"
+                    continue
+                fi
+                if [[ "$current_inventory" != "${UNINSTALL_TREE_SNAPSHOTS[$index]}" ]]; then
                     UNINSTALL_PACKAGE_ACTIONS[$index]=keep
                     ui_item 'Keep' "$value changed during planning"
                 fi ;;
         esac
     done
+    fi
     # Keep Corepack and NVM usable when a Node version is retained.
     for ((index=0; index<${#UNINSTALL_VALUES[@]}; index++)); do
         kind="${UNINSTALL_KINDS[$index]}" value="${UNINSTALL_VALUES[$index]}"
@@ -238,6 +382,10 @@ plan_package_removal() {
         fi
     done
 
+    for action in ${UNINSTALL_PACKAGE_ACTIONS[@]+"${UNINSTALL_PACKAGE_ACTIONS[@]}"}; do
+        if [[ "$action" == remove ]]; then UNINSTALL_PACKAGES=true; break; fi
+    done
+
 }
 
 nvm_has_versions() {
@@ -255,11 +403,19 @@ remove_inventory_files() {
     while IFS=$'\t' read -r relative expected; do
         [[ "$relative" != /* && "/$relative/" != *'/../'* ]] || return 1
         path="$directory/$relative"
+        local parent="$directory" rest="$relative" safe=true
+        [[ ! -L "$parent" ]] || safe=false
+        while [[ "$rest" == */* ]]; do
+            parent="$parent/${rest%%/*}"
+            rest="${rest#*/}"
+            [[ ! -L "$parent" ]] || safe=false
+        done
+        if [[ "$safe" != true ]]; then remaining=true; continue; fi
         [[ -e "$path" || -L "$path" ]] || continue
         if [[ -L "$path" ]]; then digest="$(readlink "$path" | cksum)"
         elif [[ -f "$path" ]]; then digest="$(cksum < "$path")"
         else remaining=true; continue; fi
-        if [[ "$digest" == "$expected" ]]; then rm -- "$path"
+        if [[ "$digest" == "$expected" ]]; then rm -- "$path" || return $?
         else remaining=true; fi
     done < "$ARTIFACT_MANIFEST"
     # Parent directories are removed only when empty.
@@ -269,11 +425,11 @@ remove_inventory_files() {
 
 remove_tracked_packages() {
     [[ "$UNINSTALL_PACKAGES" == true ]] || return 0
-    local index kind value package status=0 other
+    local index kind value package status=0 other current_inventory
     local native_packages=()
     for ((index=0; index<${#UNINSTALL_KINDS[@]}; index++)); do
         kind="${UNINSTALL_KINDS[$index]}" value="${UNINSTALL_VALUES[$index]}"
-        if [[ "$kind" == "$PLATFORM" ]] && package_installed "$value"; then native_packages+=("$value"); fi
+        if [[ "${UNINSTALL_PACKAGE_ACTIONS[$index]:-remove}" != keep && "$kind" == "$PLATFORM" ]] && package_installed "$value"; then native_packages+=("$value"); fi
     done
     if (( ${#native_packages[@]} > 0 )); then
         case "$PLATFORM" in
@@ -314,11 +470,15 @@ remove_tracked_packages() {
                 node|tree)
                     [[ "$value" == /* && "$value" != / && "$value" != "$HOME" ]] || return 1
                     if [[ -d "$value" ]]; then
-                        if [[ "$(tree_inventory "$kind" "$value")" != "${UNINSTALL_TREE_SNAPSHOTS[$index]}" ]]; then
+                        if ! current_inventory="$(tree_inventory "$kind" "$value")"; then
+                            ui_value 'Keep unchanged' "$value could not be verified" "$UI_PROGRESS"
+                            continue
+                        fi
+                        if [[ "$current_inventory" != "${UNINSTALL_TREE_SNAPSHOTS[$index]}" ]]; then
                             echo "Installation changed after planning; keeping it: $value"
                             continue
                         fi
-                        rm -rf -- "$value"
+                        rm -rf -- "$value" || return $?
                     fi
                     # Entries nested in this version are now removed as well.
                     if [[ "$kind" == node ]]; then
@@ -336,6 +496,7 @@ remove_tracked_packages() {
                         continue
                     fi ;;
                 owned_file)
+                    if [[ -L "$value" ]]; then echo "Kept replacement symlink: $value"; continue; fi
                     if [[ "$value" == */alias/default ]] && nvm_has_versions "${value%/alias/default}"; then
                         echo "Kept default alias for remaining Node versions: $value"
                         continue
@@ -343,13 +504,13 @@ remove_tracked_packages() {
                     artifact_manifest "$kind" "$value"
                     if [[ -f "$value" ]]; then
                         [[ -f "$ARTIFACT_MANIFEST" && "$(cksum < "$value")" == "$(cat "$ARTIFACT_MANIFEST")" ]] || { echo "Kept changed file: $value"; continue; }
-                        rm -- "$value"
+                        rm -- "$value" || return $?
                     fi ;;
                 file) echo "Keeping legacy file without an inventory: $value"; continue ;;
-                directory) [[ ! -d "$value" ]] || rmdir -- "$value" ;;
+                directory) [[ ! -d "$value" ]] || rmdir -- "$value" || return $? ;;
                 "$PLATFORM") if package_installed "$value"; then continue; fi ;;
             esac
-            forget_install "$kind" "$value"
+            forget_install "$kind" "$value" || return $?
         done
     done
 }

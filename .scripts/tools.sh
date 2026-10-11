@@ -86,6 +86,7 @@ probe_tool_status() {
     case "$id" in
         gh|starship|eza|go|docker|corepack) command_name="$id" ;;
         python) command_name=python3 ;;
+        lfs) command_name=git-lfs ;;
         bun)
             path="$(type -P bun || :)"
             if [[ -z "$path" && -x "$HOME/.local/bin/bun" ]]; then path="$HOME/.local/bin/bun"; fi
@@ -194,6 +195,41 @@ tool_selection_indices() {
 select_tool_dependencies() {
     if tool_selected yarn || tool_selected pnpm; then tool_index corepack; TOOL_CHOICES[$TOOL_INDEX]=true; fi
     if tool_selected corepack; then tool_index node; TOOL_CHOICES[$TOOL_INDEX]=true; fi
+}
+
+tool_group() {
+    case "$1" in
+        go|python) printf 'Languages' ;;
+        node|corepack|yarn|pnpm|bun) printf 'Node tooling' ;;
+        docker) printf 'Containers' ;;
+        *) printf 'Terminal' ;;
+    esac
+}
+
+tool_label() {
+    case "$1" in
+        gh) printf 'GitHub CLI' ;; lfs) printf 'Git LFS' ;;
+        starship) printf 'Starship' ;; eza) printf 'eza' ;; font) printf 'Hack Nerd Font' ;;
+        autosuggestions) printf 'Zsh autosuggestions' ;; highlighting) printf 'Zsh syntax highlighting' ;;
+        z) printf 'z directory jumping' ;; go) printf 'Go' ;; python) printf 'Python + pip' ;;
+        node) printf 'Node LTS via NVM' ;; corepack) printf 'Corepack (requires Node)' ;;
+        yarn) printf 'Yarn (requires Corepack + Node)' ;; pnpm) printf 'pnpm (requires Corepack + Node)' ;;
+        bun) printf 'Bun' ;; docker) printf 'Docker engine + CLI' ;;
+    esac
+}
+
+# Presets replace optional selections; dependency rules still apply.
+select_tool_preset() {
+    local index group
+    for ((index=0; index<${#TOOL_IDS[@]}; index++)); do
+        TOOL_CHOICES[$index]=false
+        [[ "${TOOL_STATES[$index]}" != current ]] || continue
+        group="$(tool_group "${TOOL_IDS[$index]}")"
+        if [[ "$group" == Terminal || ( "$1" == developer && ( "$group" == Languages || "${TOOL_IDS[$index]}" == node ) ) ]]; then
+            TOOL_CHOICES[$index]=true
+        fi
+    done
+    select_tool_dependencies
 }
 
 select_all_tools() {

@@ -44,7 +44,7 @@ install_dependencies() {
         fi
     fi
     local packages=() tool
-    for tool in go python docker; do
+    for tool in go python docker lfs; do
         tool_requested "$tool" || continue
         tool_package_map "$tool"
         packages+=(${TOOL_NATIVE_PACKAGES[@]+"${TOOL_NATIVE_PACKAGES[@]}"})

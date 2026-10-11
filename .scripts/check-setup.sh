@@ -26,6 +26,9 @@ load_setup_fixture() {
 }
 load_setup_fixture
 "${BASH}" "$CHECK_DIR/check-network.sh"
+"${BASH}" "$CHECK_DIR/check-revert.sh"
+"${BASH}" "$CHECK_DIR/check-git.sh"
+"${BASH}" "$CHECK_DIR/check-flow.sh"
 
 # Captured prompts must remain readable and honor NO_COLOR and dumb terminals.
 (
@@ -132,7 +135,8 @@ COLOR_CHECK
         ! LC_ALL=C grep -q $'\033' "$CHECK_TMP/prerequisite-output"
     done
     ! rg -q 'Checking [0-9]+ of' "$CHECK_TMP/prerequisite-output"
-    rg -Fq '[============================================================] 100%' "$CHECK_TMP/prerequisite-output"
+    rg -qx 'Prerequisites' "$CHECK_TMP/prerequisite-output"
+    ! rg -q '\[=+\]' "$CHECK_TMP/prerequisite-output"
     {
         ui_scan_progress 0 4
         ui_scan_progress 2 4
@@ -177,7 +181,7 @@ COLOR_CHECK
             if (count && position != RSTART) failed=1
             position=RSTART; count++
         }
-        END {exit (failed || count != 15)}
+        END {exit (failed || count != 16)}
     ' "$CHECK_TMP/aligned-tools-output"
     ! rg -q 'Checking [0-9]+ of' "$CHECK_TMP/aligned-tools-output"
 )
@@ -225,7 +229,7 @@ COLOR_CHECK
             if (position && position != column) failed=1
             position=column; rows++
         }
-        END {exit (failed || rows < 10)}
+        END {exit (failed || rows < 8)}
     ' "$CHECK_TMP/aligned-git-output"
     rg -q '^  \[user\]$' "$CHECK_TMP/aligned-git-output"
     rg -q '^    # editor: not set; keep current setting$' "$CHECK_TMP/aligned-git-output"
@@ -306,9 +310,9 @@ for PLATFORM in arch fedora debian; do
     install_dependencies
     case "$PLATFORM" in
         arch) rg -q '^pacman -S --needed zsh git curl ca-certificates$' "$CHECK_TMP/commands" ;;
-        fedora) rg -q '^dnf install golang python3 python3-pip moby-engine docker-cli$' "$CHECK_TMP/commands" ;;
+        fedora) rg -q '^dnf install golang python3 python3-pip moby-engine docker-cli git-lfs$' "$CHECK_TMP/commands" ;;
         debian) rg -q '^apt-get update$' "$CHECK_TMP/commands"
-                rg -q '^apt-get install golang-go python3 python3-pip python3-venv docker.io$' "$CHECK_TMP/commands"
+                rg -q '^apt-get install golang-go python3 python3-pip python3-venv docker.io git-lfs$' "$CHECK_TMP/commands"
                 rg -q '^apt-get install docker-cli$' "$CHECK_TMP/commands"
                 rg -q '^apt-get install gh$' "$CHECK_TMP/commands" ;;
     esac
@@ -323,7 +327,7 @@ done
     PLATFORM=debian
     : > "$CHECK_TMP/commands"
     install_dependencies
-    rg -q '^apt-get install .* docker.io$' "$CHECK_TMP/commands"
+    rg -q '^apt-get install .* docker.io git-lfs$' "$CHECK_TMP/commands"
     if rg -q '^apt-get install docker-cli$' "$CHECK_TMP/commands"; then
         echo 'Attempted to install unavailable split Docker CLI' >&2; exit 1
     fi
@@ -373,7 +377,7 @@ eval "$check_package_probe"
     : > "$CHECK_TMP/commands"
     install_dependencies
     rg -q '^brew install gh$' "$CHECK_TMP/commands"
-    rg -q '^brew install go python$' "$CHECK_TMP/commands"
+    rg -q '^brew install go python git-lfs$' "$CHECK_TMP/commands"
     if rg -q '^brew .*\b(docker|colima)\b' "$CHECK_TMP/commands"; then
         echo 'Unexpected macOS Docker installation' >&2; exit 1
     fi
@@ -588,7 +592,7 @@ DECLINE
     printf 'original prompt\n' > "$XDG_CONFIG_HOME/starship.toml"
     printf '[user]\n name = Original User\n' > "$GIT_CONFIG_GLOBAL"
     cp -a "$HOME" "$CHECK_TMP/wizard-original"
-    install_dependencies() { echo dependencies >> "$CHECK_TMP/wizard-applied"; }
+    install_dependencies() { echo dependencies >> "$CHECK_TMP/wizard-applied"; git-lfs() { :; }; }
     install_nvm() { echo node >> "$CHECK_TMP/wizard-applied"; }
     # Approve every choice but decline the final continuation.
     main <<'CANCEL' > "$CHECK_TMP/wizard-output"
@@ -691,22 +695,22 @@ APPLY
     printf 'arch\tgo\narch\talready-removed\ndirectory\t%s/tool\n' "$HOME" > "$SETUP_STATE_FILE"
     cp -a "$HOME" "$CHECK_TMP/uninstall-original"
     # Dry-run approvals must not remove recorded packages or alter their ledger.
-    main --dry-run -c uninstall <<< $'y\ny\ny' > "$CHECK_TMP/uninstall-output"
+    main --dry-run -c uninstall <<< $'all\n\nall\n\ny' > "$CHECK_TMP/uninstall-output"
     diff -r "$CHECK_TMP/uninstall-original" "$HOME"
     [[ ! -e "$CHECK_TMP/uninstall-packages" ]]
     # Restore backup and remove packages selected, final answer no: no changes.
-    main -c uninstall <<< $'y\ny\nn' > "$CHECK_TMP/uninstall-output"
+    main -c uninstall <<< $'all\n\nall\n\nn' > "$CHECK_TMP/uninstall-output"
     diff -r "$CHECK_TMP/uninstall-original" "$HOME"
     [[ ! -e "$CHECK_TMP/uninstall-packages" ]]
     # Config-only is the default empty answer; keeps packages and ledger.
-    main -c uninstall <<< $'y\n\ny' > "$CHECK_TMP/uninstall-output"
+    main -c uninstall <<< $'all\n\n\ny' > "$CHECK_TMP/uninstall-output"
     [[ "$(cat "$HOME/.zshrc")" == 'original shell' ]]
     [[ ! -e "$HOME/.zshenv" && ! -L "$HOME/.zshenv" ]]
     [[ "$(cat "$XDG_CONFIG_HOME/starship.toml")" == 'unrelated prompt' ]]
     [[ -f "$SETUP_STATE_FILE" && -d "$HOME/tool" ]]
     [[ ! -e "$CHECK_TMP/uninstall-packages" ]]
-    # No managed files remain; explicitly select packages then confirm.
-    main -c uninstall <<< $'y\ny' > "$CHECK_TMP/uninstall-output"
+    # Keep the retained shell backup; explicitly select packages then confirm.
+    main -c uninstall <<< $'none\n\nall\n\ny' > "$CHECK_TMP/uninstall-output"
     [[ "$(cat "$CHECK_TMP/uninstall-packages")" == 'pacman -R -- go' ]]
     [[ ! -e "$SETUP_STATE_FILE" && ! -d "$HOME/tool" ]]
     [[ "$(cat "$HOME/.zshrc")" == 'original shell' ]]
@@ -714,7 +718,7 @@ APPLY
     ln -s "$DOTFILES_DIR/.zshenv" "$HOME/.zshenv"
     mkdir "$HOME/.zshenv.backup.fixture"
     printf 'old environment\n' > "$HOME/.zshenv.backup.fixture/original"
-    main -c uninstall <<< $'n\nn\ny' > "$CHECK_TMP/uninstall-output"
+    main -c uninstall <<< $'3\n\ny' > "$CHECK_TMP/uninstall-output"
     [[ ! -L "$HOME/.zshenv" && -f "$HOME/.zshenv.backup.fixture/original" ]]
 )
 
@@ -748,23 +752,23 @@ APPLY
     sudo() { echo 'Dry run unexpectedly used sudo' >&2; exit 1; }
     cp -a "$HOME" "$CHECK_TMP/backup-choice-original"
     # Invalid input is retried. The older backup remains selected in the plan.
-    main --dry-run -c uninstall <<< $'y\n999999999999999999999999\n2\nn\ny' > "$CHECK_TMP/backup-choice-output"
+    main --dry-run -c uninstall <<< $'all\n\n999999999999999999999999\n2\ny' > "$CHECK_TMP/backup-choice-output"
     [[ "${UNINSTALL_BACKUPS[0]}" == "$local_old" ]]
     rg -q 'Enter a listed backup number' "$CHECK_TMP/backup-choice-output"
     rg -q '2026-02-01' "$CHECK_TMP/backup-choice-output"
     rg -q '2026-01-01' "$CHECK_TMP/backup-choice-output"
     diff -r "$CHECK_TMP/backup-choice-original" "$HOME"
     # Enter selects the newest backup; EOF at selection cancels safely.
-    main --dry-run -c uninstall <<< $'y\n\nn\ny' > "$CHECK_TMP/backup-choice-output"
+    main --dry-run -c uninstall <<< $'all\n\n\ny' > "$CHECK_TMP/backup-choice-output"
     [[ "${UNINSTALL_BACKUPS[0]}" == "$local_new" ]]
     main --dry-run -c uninstall <<< y > "$CHECK_TMP/backup-choice-output"
     diff -r "$CHECK_TMP/backup-choice-original" "$HOME"
     # A normal run also waits for final approval before restoring the choice.
-    main -c uninstall <<< $'y\n2\nn\nn' > "$CHECK_TMP/backup-choice-output"
+    main -c uninstall <<< $'all\n\n2\nn' > "$CHECK_TMP/backup-choice-output"
     diff -r "$CHECK_TMP/backup-choice-original" "$HOME"
-    main -c uninstall <<< $'y\n2\nn\ny' > "$CHECK_TMP/backup-choice-output"
+    main -c uninstall <<< $'all\n\n2\ny' > "$CHECK_TMP/backup-choice-output"
     [[ "$(cat "$HOME/.zshrc")" == 'older shell' ]]
-    [[ -f "$local_new" && ! -e "$local_old" ]]
+    [[ -f "$local_new" && -f "$local_old" ]]
 )
 
 # A privileged step waits for sudo to finish and propagates failures.
@@ -846,13 +850,13 @@ OWNERSHIP_NVM
     track_tree nvm_files "$NVM_DIR"
     mkdir -p "$NVM_DIR/versions/node/v-user/bin" "$NVM_DIR/versions/node/v-created/lib/node_modules/user-tool"
     printf 'user package\n' > "$NVM_DIR/versions/node/v-created/lib/node_modules/user-tool/index.js"
-    plan_package_removal <<< $'y\n'
+    plan_package_removal <<< $'all\n\n'
     [[ "${UNINSTALL_PACKAGE_ACTIONS[0]}" == keep ]]
     remove_tracked_packages
     [[ -f "$NVM_DIR/versions/node/v-created/lib/node_modules/user-tool/index.js" && -f "$NVM_DIR/nvm.sh" ]]
     grep -Fq "$(printf 'node\t%s' "$NVM_DIR/versions/node/v-created")" "$SETUP_STATE_FILE"
     # Explicitly allow removing the changed version; unrelated versions remain.
-    plan_package_removal <<< $'y\nn'
+    plan_package_removal <<< $'all\n\nn'
     remove_tracked_packages
     [[ ! -d "$NVM_DIR/versions/node/v-created" && -d "$NVM_DIR/versions/node/v-user" && -f "$NVM_DIR/nvm.sh" ]]
     # Incomplete Node installs are recorded even when installation returns failure.
@@ -863,7 +867,7 @@ OWNERSHIP_NVM
     set -u
     grep -Fq "$(printf 'node\t%s' "$NVM_DIR/versions/node/v-partial")" "$SETUP_STATE_FILE"
     # Preserve changes that arrive after the final planning stage.
-    plan_package_removal <<< y
+    plan_package_removal <<< $'all\n'
     printf 'late user file\n' > "$NVM_DIR/versions/node/v-partial/late-file"
     remove_tracked_packages
     [[ -f "$NVM_DIR/versions/node/v-partial/late-file" && -f "$NVM_DIR/nvm.sh" ]]
@@ -877,11 +881,11 @@ OWNERSHIP_NVM
     printf 'original\n' > "$CHECK_TMP/owned-font"
     track_owned_file "$CHECK_TMP/owned-font"
     printf 'edited\n' > "$CHECK_TMP/owned-font"
-    plan_package_removal <<< y
+    plan_package_removal <<< $'all\n'
     remove_tracked_packages
     [[ -f "$CHECK_TMP/owned-font" && -f "$SETUP_STATE_FILE" ]]
     printf 'original\n' > "$CHECK_TMP/owned-font"
-    plan_package_removal <<< y
+    plan_package_removal <<< $'all\n'
     remove_tracked_packages
     [[ ! -e "$CHECK_TMP/owned-font" && ! -e "$SETUP_STATE_FILE" ]]
 )
@@ -902,15 +906,15 @@ OWNERSHIP_NVM
         [[ "$MOCK_FAILURE" != true ]] || return 9
         MOCK_PYTHON=false
     }
-    plan_package_removal <<< y
+    plan_package_removal <<< $'all\n'
     if remove_tracked_packages; then echo 'Unexpected success from failed removal' >&2; exit 1
     else [[ "$?" == 9 ]]; fi
     [[ "$(cat "$SETUP_STATE_FILE")" == $'arch\tpython' ]]
     MOCK_FAILURE=false
-    plan_package_removal <<< y
+    plan_package_removal <<< $'all\n'
     remove_tracked_packages
     [[ ! -e "$SETUP_STATE_FILE" ]]
-    plan_package_removal <<< y
+    plan_package_removal <<< $'all\n'
     remove_tracked_packages
 )
 
@@ -973,7 +977,7 @@ OWNERSHIP_NVM
     }
     git config --global core.editor vi
     cp "$GIT_CONFIG_GLOBAL" "$CHECK_TMP/git-options-original"
-    choices=$'y\nSigning User\nsigning@example.invalid\nzed\n\n\n1\n\ny'
+    choices=$'y\nSigning User\nsigning@example.invalid\nzed\n\n\n1\n\n\ny'
     main --dry-run -c configure_git <<< "$choices" > "$CHECK_TMP/git-options-output"
     cmp "$GIT_CONFIG_GLOBAL" "$CHECK_TMP/git-options-original"
     rg -q 'Step 4 of 4' "$CHECK_TMP/git-options-output"
@@ -998,7 +1002,7 @@ OWNERSHIP_NVM
     type() { return 1; }
     plan_git_configuration <<< $'y\nSigning User\nsigning@example.invalid\nn\n\ninvalid\n\n\n' > "$CHECK_TMP/git-options-output"
     rg -q 'Enter listed numbers' "$CHECK_TMP/git-options-output"
-    rg -q 'GPG was not found' "$CHECK_TMP/git-options-output"
+    rg -q 'signing program is missing' "$CHECK_TMP/git-options-output"
     [[ -z "$GIT_PLAN_GPG_PROGRAM" && "$GIT_PLAN_SIGN" == true ]]
 )
 
@@ -1028,13 +1032,14 @@ OWNERSHIP_NVM
     main -c configure_git <<< "$choices" > "$CHECK_TMP/zed-output"
     backups=("$XDG_CONFIG_HOME/zed"/settings.json.backup.*/original)
     [[ ${#backups[@]} == 1 && "$(cat "${backups[0]}")" == 'old settings' ]]
-    main -c uninstall <<< $'y\ny\nn\ny' > "$CHECK_TMP/zed-output"
+    # Restore both Zed backups, keep Git settings, keep packages, then confirm.
+    main -c uninstall <<< $'1 3\n\ny' > "$CHECK_TMP/zed-output"
     [[ "$(cat "$XDG_CONFIG_HOME/zed/settings.json")" == 'old settings' ]]
     [[ "$(cat "$XDG_CONFIG_HOME/zed/themes/houston.json")" == 'old Houston' ]]
     main -c configure_git <<< $'y\nZed User\nzed@example.invalid\nzed\nn\nn\nnone\n\ny' > "$CHECK_TMP/zed-output"
     [[ "$ZED_PLAN_ENABLED" == false && "$GIT_PLAN_EDITOR" == zed ]]
     [[ "$(cat "$XDG_CONFIG_HOME/zed/settings.json")" == 'old settings' ]]
-    main --dry-run -c configure_git <<< $'y\nOther User\nother@example.invalid\nvim\nn\nnone\n\ny' > "$CHECK_TMP/zed-output"
+    main --dry-run -c configure_git <<< $'y\nOther User\nother@example.invalid\nvim\nnone\n\ny' > "$CHECK_TMP/zed-output"
     ! rg -q 'Link the repo Zed settings' "$CHECK_TMP/zed-output"
 )
 
@@ -1050,11 +1055,11 @@ OWNERSHIP_NVM
     [[ -f "$ZDOTDIR/.zprofile" && ! -L "$ZDOTDIR/.zprofile" ]]
     setup_state_file
     rg -Fq "$(printf 'owned_file\t%s' "$ZDOTDIR/.zprofile")" "$SETUP_STATE_FILE"
-    main -c uninstall <<< $'n\ny' > "$CHECK_TMP/profile-output"
+    main -c uninstall <<< $'all\n\ny' > "$CHECK_TMP/profile-output"
     [[ ! -e "$ZDOTDIR/.zprofile" ]]
     main -c symlink_dotfiles <<< $'y\ny' > "$CHECK_TMP/profile-output"
     printf '# my settings\n' >> "$ZDOTDIR/.zprofile"
-    main -c uninstall <<< $'n\ny' > "$CHECK_TMP/profile-output"
+    main -c uninstall <<< y > "$CHECK_TMP/profile-output"
     rg -q '# my settings' "$ZDOTDIR/.zprofile"
     PROFILE_TARGET="$HOME/foreign-profile"
     ln -s "$ZDOTDIR/.zprofile" "$PROFILE_TARGET"
@@ -1078,15 +1083,11 @@ OWNERSHIP_NVM
     track_tree tree "$first"
     track_tree tree "$second"
     printf 'changed\n' > "$first/file"
-    question_count=0
-    read() {
-        if [[ "$*" == '-r choice' ]]; then
-            question_count=$((question_count + 1))
-            if [[ "$question_count" -eq 2 ]]; then printf 'late data\n' > "$second/late"; fi
-        fi
-        builtin read "$@"
+    ui_read_boolean() {
+        printf 'late data\n' > "$second/late"
+        printf -v "$1" '%s' true
     }
-    plan_package_removal <<< $'y\ny'
+    plan_package_removal <<< $'all\n\ny'
     [[ "${UNINSTALL_PACKAGE_ACTIONS[1]}" == keep ]]
     remove_tracked_packages
     [[ -f "$second/late" ]]
@@ -1183,7 +1184,7 @@ OWNERSHIP_NVM
     install_linux_hack_nerd_font() { echo font >> "$CHECK_TMP/selected-packages"; }
     install_linux_plugins() { echo plugins >> "$CHECK_TMP/selected-packages"; }
     for PLATFORM in arch fedora debian macos; do
-        plan_tools <<< $'none\n999999999999999999999999\n8,9\n' > "$CHECK_TMP/multiselect-output"
+        plan_tools <<< $'none\n999999999999999999999999\n9,10\n' > "$CHECK_TMP/multiselect-output"
         tool_selected go && tool_selected python
         ! tool_selected node && ! tool_selected gh && ! tool_selected docker
         rg -q 'Enter listed numbers' "$CHECK_TMP/multiselect-output"
@@ -1202,7 +1203,7 @@ OWNERSHIP_NVM
         tool_selected node && tool_selected gh
     done
     PLATFORM=arch
-    plan_tools <<< $'none\n8\n' > "$CHECK_TMP/multiselect-output"
+    plan_tools <<< $'none\n9\n' > "$CHECK_TMP/multiselect-output"
     export XDG_STATE_HOME="$CHECK_TMP/multiselect-state"
     package_installed() { return 1; }
     begin_install_tracking
