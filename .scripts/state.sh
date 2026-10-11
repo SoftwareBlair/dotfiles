@@ -55,7 +55,7 @@ finish_install_tracking() {
     local package
     for package in ${TRACK_MISSING_PACKAGES[@]+"${TRACK_MISSING_PACKAGES[@]}"}; do
         if package_installed "$package"; then
-            track_install "$PLATFORM" "$package"
+            track_install "$PLATFORM" "$package" || return $?
         fi
     done
 }
@@ -117,15 +117,15 @@ tree_inventory() {
 track_tree() {
     [[ "${TRACK_INSTALLS:-false}" == true ]] || return 0
     local kind="$1" directory="$2"
-    track_install "$kind" "$directory"
-    artifact_manifest "$kind" "$directory"
+    track_install "$kind" "$directory" || return $?
+    artifact_manifest "$kind" "$directory" || return $?
     tree_inventory "$kind" "$directory" > "$ARTIFACT_MANIFEST"
 }
 
 track_owned_file() {
     [[ "${TRACK_INSTALLS:-false}" == true ]] || return 0
-    track_install owned_file "$1"
-    artifact_manifest owned_file "$1"
+    track_install owned_file "$1" || return $?
+    artifact_manifest owned_file "$1" || return $?
     cksum < "$1" > "$ARTIFACT_MANIFEST"
 }
 

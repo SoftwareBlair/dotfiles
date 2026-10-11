@@ -37,7 +37,7 @@ network_check() {
         case "$choice" in
             1) ;;
             2)
-                ui_value 'Offline mode' 'Tool selection, installation and online update checks are skipped.' "$UI_PROGRESS"
+                ui_value 'Offline mode' 'Tool selection and installation are skipped.' "$UI_PROGRESS"
                 return 0 ;;
             3|'') return 1 ;;
             *) printf '  Choose a listed number.\n' ;;

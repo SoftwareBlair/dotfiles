@@ -34,29 +34,30 @@ toggle tools, then Enter to continue. Press `a` to select all, `n` to clear
 optional selections, or `q` to cancel. Plain input accepts numbers, `all` and `none`.
 
 Tools are grouped into terminal tools, languages, JavaScript tooling and containers.
-Required prerequisites are highlighted in mint and cannot be deselected. Zsh
-plugins, Node, Corepack, Yarn, pnpm and Bun remain individual choices.
+Linux requires Zsh, Git, curl and CA certificates; macOS requires Xcode Command
+Line Tools and Homebrew. These prerequisites are always included. Existing ones
+are reused, and missing ones appear in the final review. Zsh plugins, Node,
+Corepack, Yarn, pnpm and Bun remain individual choices.
 Yarn and pnpm require Corepack and Node in this setup. Selecting a dependent tool
 selects its prerequisites; deselecting a prerequisite clears its dependents.
 Availability checks do not execute Yarn/pnpm shims or contact upstream services.
 
 Choose your Git settings and how to handle existing shell configuration.
-Review all choices in the final overview, then confirm
-to install missing tools and apply configuration. No or end-of-input
-at that confirmation cancels without changes.
+The final review groups tool actions, Git settings and configuration files.
+Confirm that plan to install missing tools and apply configuration. No or
+end-of-input at that confirmation cancels without changes.
 
-Within configuration sections, `Step X of Y` tracks the questions or files under
-review. Each prompt explains the choices and shows the default. Shell setup has
-two steps: choosing whether to create a personal `.zprofile`, then handling the
-configuration links. Review & confirm has no step counter. Applying changes shows
+Git identity uses three steps for name, email and editor. Each prompt explains
+the choices and shows the default. Single-question sections have no counter.
+Shell setup has two steps: choosing whether to create a personal `.zprofile`,
+then handling the configuration links. Review & confirm has no step counter. Applying changes shows
 progress for each task. Downloads use an animation in interactive terminals;
 plain output shows labels instead.
 
 Planning errors stop with a failure status; explicit cancellation leaves the machine
-unchanged. A dry run asks the setup questions and shows the same plan. At the end, press
-Enter to exit; there is no final Yes/No question. Packages, files and settings
-remain unchanged. To preview a
-revert, run `bash .scripts/setup.sh --dry-run -c uninstall`.
+unchanged. A full setup dry run asks the setup questions and shows the same plan.
+At the end, press Enter to exit; there is no final Yes/No question. Packages, files and settings
+remain unchanged. To preview a revert, run `bash .scripts/setup.sh --dry-run -c uninstall`.
 
 Colors are enabled in interactive terminals. The UI uses the shared RGB palette
 in `.zsh/colors.zsh`:
@@ -67,15 +68,16 @@ to remove colors. Add `--plain` for numbered selections and static output in a
 terminal. Redirected output and terminals with `TERM=dumb` also use plain text.
 Review & confirm offers apply or cancel. To change an earlier answer, cancel
 and restart setup. Dry runs finish when you press Enter. Completion shows relevant
-next steps; failures name the task and explain how to retry or preview a revert.
+next steps. When setup reports a failure, it names the task and explains how to
+retry or preview a revert.
 
 Shell helpers use that palette too. Starship styles reference named colors in
 its `[palettes.dotfiles]` table.
 
 When a command needs administrator access, `sudo` asks for your password in the
 terminal. Input is hidden. Setup continues once authentication succeeds. If the
-command fails or you cancel, setup stops and keeps any changes already made.
-Only `sudo` handles your password; the script does not read or store it.
+command fails or you cancel during installation, changes already made remain.
+Installation is not transactional. Only `sudo` handles your password; the script does not read or store it.
 
 After setup, open a new Zsh terminal. To change your login shell, run
 `chsh -s "$(command -v zsh)"`. Select a Nerd Font in your terminal settings.
@@ -89,10 +91,10 @@ is available on all supported systems through the native package manager.
 
 | System | Package manager | Setup behavior |
 | --- | --- | --- |
-| macOS | Homebrew | Xcode CLI tools, Go, Python 3, GitHub CLI, Starship, eza, Zsh plugins, z, Hack Nerd Font |
-| Arch | pacman | Required packages, including Docker, Go, Python 3, GitHub CLI, Starship, eza and Hack Nerd Font |
-| Fedora | dnf | Core tools, Docker, Go, Python 3, GitHub CLI, Zsh plugins, eza and Hack Nerd Font |
-| Debian | apt-get | Core tools, Docker, Go, Python 3, GitHub CLI, Zsh plugins, eza and Hack Nerd Font |
+| macOS | Homebrew | Xcode CLI tools and Homebrew are prerequisites; Docker is omitted. |
+| Arch | pacman | Native packages for terminal tools, languages, Docker and fonts. |
+| Fedora | dnf | Native packages plus upstream installers for Starship, Bun, z and fonts. |
+| Debian | apt-get | Native packages, signed APT sources for gh/eza, and upstream installers for Starship, Bun, z and fonts. |
 
 On Linux, setup installs missing Starship into `~/.local/bin` with its
 [upstream installer](https://starship.rs/guide/). It clones the z directory-jumping
@@ -226,12 +228,14 @@ The final review groups planned Git settings into `.gitconfig` sections with
 colored values. Comments mark optional settings that will be left unchanged.
 
 Git details asks for your name, email and optional editor command. Enter keeps
-an existing editor setting. Compatible GUI editors offer `--wait`, defaulting to
-yes; terminal editors keep their normal blocking command. Unknown editors offer
+the displayed name or email, including values loaded from Git includes. If no
+value exists, that field is required. Enter also keeps an existing editor setting.
+Compatible GUI editors offer `--wait`, defaulting to yes; terminal editors keep their normal blocking command. Unknown editors offer
 `--wait` only as an opt-in. Zed users can also link the repo settings and Houston
 theme, with backups for existing files. Setup does not install Zed.
 
-One default-yes question offers the recommended settings shown before the prompt:
+The Git behavior section explains each recommended setting. One default-yes
+question applies them together:
 `pull.rebase=true`, `fetch.pruneTags=true`, `rerere.enabled=true`,
 `init.defaultBranch=main` and the `hist` alias. Declining leaves those settings
 unchanged. Name, email and an entered editor still apply.
@@ -324,8 +328,8 @@ keys and sources, and package caches remain. Uninstall keeps Docker data.
 Installation records live under `${XDG_STATE_HOME:-$HOME/.local/state}/dotfiles`,
 with separate records for each checkout location. Keep the checkout and state
 directory in place. Uninstall cannot safely remove earlier installations that
-have no record. Git backups from older setup versions can be restored manually.
-Backups you decline to restore remain available.
+have no record. Uninstall also offers Git backups from older setup versions, even without an
+ownership record. Backups you decline to restore remain available.
 
 ## Run individual steps
 
@@ -342,8 +346,16 @@ bash .scripts/setup.sh -c install_github_cli
 `install_starship`, `install_eza`, `install_hack_nerd_font` and
 `install_zsh_plugins` also use the detected platform. On Linux,
 `install_zsh_plugins` installs missing system Zsh plugins and z. macOS-only steps
-stop if run on Linux. Use `--help` for the command list. To run a step from another
-directory, use the full path to the script.
+stop if run on Linux. Tool helpers run the network check before confirmation;
+configuration and revert helpers skip it. Standalone `install_nvm` reuses the
+default Node version, or installs an LTS version if no default exists, then
+provisions Corepack latest, Yarn stable and pnpm latest. It may update those
+package managers even when they are already installed. Use `install_dependencies`
+for interactive tool selection.
+
+Use `bash .scripts/setup.sh --help` for the command list. There is no `--offline`
+flag; choose Continue offline when the network check fails. To run a step from
+another directory, use the full path to the script.
 
 ## Verification
 

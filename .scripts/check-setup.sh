@@ -29,6 +29,7 @@ load_setup_fixture
 "${BASH}" "$CHECK_DIR/check-revert.sh"
 "${BASH}" "$CHECK_DIR/check-git.sh"
 "${BASH}" "$CHECK_DIR/check-flow.sh"
+"${BASH}" "$CHECK_DIR/check-install.sh"
 
 # Captured prompts must remain readable and honor NO_COLOR and dumb terminals.
 (

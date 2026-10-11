@@ -1,12 +1,23 @@
 #!/bin/bash
 
 # Availability checks inspect local packages/files only; no downloads or version probes.
+default_node_bin() (
+    # Ask NVM to resolve aliases without activating Node or running manager shims.
+    export NVM_DIR="${NVM_DIR:-$HOME/.nvm}"
+    [[ -s "$NVM_DIR/nvm.sh" ]] || return 1
+    set +u
+    source "$NVM_DIR/nvm.sh" --no-use >/dev/null 2>&1 || return $?
+    local version
+    version="$(nvm version default 2>/dev/null)" || return $?
+    [[ "$version" == v* && "$version" != */* && -d "$NVM_DIR/versions/node/$version/bin" ]] || return 1
+    printf '%s' "$NVM_DIR/versions/node/$version/bin"
+)
+
 managed_tool_present() {
-    local path
-    for path in "${NVM_DIR:-$HOME/.nvm}"/versions/node/*/bin/"$1"; do
-        if [[ -x "$path" || -L "$path" ]]; then return 0; fi
-    done
-    return 1
+    local directory
+    if [[ "${TOOL_NODE_BIN+x}" == x ]]; then directory="$TOOL_NODE_BIN"
+    else directory="$(default_node_bin)" || return 1; fi
+    [[ -n "$directory" && -x "$directory/$1" ]]
 }
 
 probe_tool_status() {
@@ -23,7 +34,10 @@ probe_tool_status() {
             if [[ "$all_installed" == true ]]; then TOOL_STATE=installed; return 0; fi ;;
     esac
     case "$id" in
-        gh|eza|go|docker|corepack|yarn|pnpm) executable="$id" ;;
+        gh|eza|go|docker) executable="$id" ;;
+        corepack|yarn|pnpm)
+            if managed_tool_present "$id"; then TOOL_STATE=installed; fi
+            return 0 ;;
         starship)
             if type -P starship >/dev/null || [[ -x "$HOME/.local/bin/starship" ]]; then TOOL_STATE=installed; fi
             return 0 ;;
@@ -51,10 +65,7 @@ probe_tool_status() {
             if [[ -f "${XDG_DATA_HOME:-$HOME/.local/share}/dotfiles/plugins/z/z.sh" || -f /opt/homebrew/etc/profile.d/z.sh || -f /usr/local/etc/profile.d/z.sh ]]; then TOOL_STATE=installed; fi
             return 0 ;;
     esac
-    if type -P "$executable" >/dev/null; then TOOL_STATE=installed
-    else
-        case "$id" in corepack|yarn|pnpm) if managed_tool_present "$id"; then TOOL_STATE=installed; fi ;; esac
-    fi
+    if type -P "$executable" >/dev/null; then TOOL_STATE=installed; fi
 }
 
 tool_index() {

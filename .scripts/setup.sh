@@ -20,7 +20,7 @@ install_xcode_command_line_tools() {
         printf '  %s\n' "Xcode Command Line Tools are already installed."
     else
         printf '  %s\n' "Xcode Command Line Tools are not installed. Installing now..."
-        run_with_sudo xcode-select --install
+        run_with_sudo xcode-select --install || return $?
     fi
 
     printf '\n'
@@ -34,7 +34,9 @@ install_homebrew() {
 
     else
         printf '  %s\n' "Homebrew is not installed. Installing now..."
-        /bin/bash -c "$(curl -fsSL https://raw.githubusercontent.com/Homebrew/install/HEAD/install.sh)"
+        local bootstrap
+        bootstrap="$(curl -fsSL https://raw.githubusercontent.com/Homebrew/install/HEAD/install.sh)" || return $?
+        /bin/bash -c "$bootstrap" || return $?
 
         local brew_bin
         if [[ -x /opt/homebrew/bin/brew ]]; then
@@ -42,7 +44,9 @@ install_homebrew() {
         else
             brew_bin=/usr/local/bin/brew
         fi
-        eval "$("$brew_bin" shellenv)"
+        local brew_environment
+        brew_environment="$("$brew_bin" shellenv)" || return $?
+        eval "$brew_environment" || return $?
     fi
 
     printf '\n'
@@ -417,7 +421,7 @@ install_zsh_plugins() {
     for tool in autosuggestions highlighting z; do
         tool_requested "$tool" || continue
 
-        install_homebrew_tool "$tool" "$(tool_label "$tool")"
+        install_homebrew_tool "$tool" "$(tool_label "$tool")" || return $?
     done
 }
 
@@ -428,19 +432,19 @@ install_nvm() {
     local before_versions=() new_versions=()
     if [[ ! -d "$NVM_DIR" || -z "$(ls -A "$NVM_DIR")" ]]; then new_nvm=true; fi
     if [[ ! -s "$NVM_DIR/nvm.sh" ]]; then
-        mkdir -p "$NVM_DIR"
+        mkdir -p "$NVM_DIR" || return $?
         # Pin the installer; do not let it edit shell startup files.
         local installer
-        installer="$(mktemp)"
-        ui_download 'NVM installer' curl -fsSL https://raw.githubusercontent.com/nvm-sh/nvm/v0.40.8/install.sh -o "$installer"
+        installer="$(mktemp)" || return $?
+        ui_download 'NVM installer' curl -fsSL https://raw.githubusercontent.com/nvm-sh/nvm/v0.40.8/install.sh -o "$installer" || { node_status=$?; rm -f "$installer"; return "$node_status"; }
         if PROFILE=/dev/null bash "$installer"; then node_status=0; else node_status=$?; fi
-        if [[ "$new_nvm" == true ]]; then track_tree nvm_files "$NVM_DIR"; fi
-        [[ "$node_status" == 0 ]] || return "$node_status"
+        if [[ "$new_nvm" == true ]]; then track_tree nvm_files "$NVM_DIR" || return $?; fi
         rm -f "$installer"
+        [[ "$node_status" == 0 ]] || return "$node_status"
     fi
     # NVM is not compatible with nounset in all versions.
     set +u
-    source "$NVM_DIR/nvm.sh"
+    source "$NVM_DIR/nvm.sh" --no-use || { node_status=$?; set -u; return "$node_status"; }
     for directory in "$NVM_DIR"/versions/node/*; do
         [[ ! -d "$directory" ]] || before_versions+=("$directory")
     done
@@ -454,47 +458,48 @@ install_nvm() {
             done
             if [[ "$found" == false ]]; then
                 new_versions+=("$directory")
-                track_tree node "$directory"
+                track_tree node "$directory" || { node_status=$?; set -u; return "$node_status"; }
             fi
         done
-        [[ "$node_status" == 0 ]] || return "$node_status"
+        [[ "$node_status" == 0 ]] || { set -u; return "$node_status"; }
         [[ -e "$NVM_DIR/alias/default" || -L "$NVM_DIR/alias/default" ]] || new_default=true
         local default_before default_backup alias_status
         default_before="$(configuration_signature "$NVM_DIR/alias/default")"
         if [[ "$new_default" == false ]]; then
-            default_backup="$(mktemp -d "$NVM_DIR/alias/default.backup.XXXXXX")" || return $?
-            cp -p "$NVM_DIR/alias/default" "$default_backup/original" || return $?
+            default_backup="$(mktemp -d "$NVM_DIR/alias/default.backup.XXXXXX")" || { node_status=$?; set -u; return "$node_status"; }
+            cp -p "$NVM_DIR/alias/default" "$default_backup/original" || { node_status=$?; set -u; return "$node_status"; }
         fi
         if nvm alias default 'lts/*'; then alias_status=0; else alias_status=$?; fi
         if [[ "$new_default" == false && "$(configuration_signature "$NVM_DIR/alias/default")" != "$default_before" ]]; then
-            track_configuration nvm_alias "$NVM_DIR/alias/default"
+            track_configuration nvm_alias "$NVM_DIR/alias/default" || { node_status=$?; set -u; return "$node_status"; }
         fi
-        [[ "$alias_status" == 0 ]] || return "$alias_status"
-        if [[ "$new_default" == true && -f "$NVM_DIR/alias/default" ]]; then track_owned_file "$NVM_DIR/alias/default"; fi
+        [[ "$alias_status" == 0 ]] || { set -u; return "$alias_status"; }
+        if [[ "$new_default" == true && -f "$NVM_DIR/alias/default" ]]; then track_owned_file "$NVM_DIR/alias/default" || { node_status=$?; set -u; return "$node_status"; }; fi
     fi
-    nvm use default
+    nvm use default || { node_status=$?; set -u; return "$node_status"; }
     set -u
     # Corepack is not bundled with every Node release. Install it into the
     # selected NVM version and provision both managers without editing a project.
-    (
-        cd "$HOME"
+    if (
+        cd "$HOME" || exit $?
         if tool_selected corepack && ! npm list --global --depth=0 corepack >/dev/null 2>&1; then new_corepack=true; fi
         if tool_requested corepack || [[ "$new_corepack" == true ]]; then
-            ui_download 'Corepack' npm install --global corepack@latest
-            if [[ "$new_corepack" == true ]]; then track_install corepack "$NVM_BIN"; fi
+            ui_download 'Corepack' npm install --global corepack@latest || exit $?
+            if [[ "$new_corepack" == true ]]; then track_install corepack "$NVM_BIN" || exit $?; fi
         fi
         local manager
         for manager in yarn pnpm; do
             tool_selected "$manager" || continue
-            corepack enable --install-directory "$NVM_BIN" "$manager"
+            corepack enable --install-directory "$NVM_BIN" "$manager" || exit $?
             if tool_requested "$manager"; then
-                if [[ "$manager" == yarn ]]; then ui_download 'Yarn stable' corepack install --global yarn@stable
-                else ui_download 'pnpm latest' corepack install --global pnpm@latest; fi
+                if [[ "$manager" == yarn ]]; then ui_download 'Yarn stable' corepack install --global yarn@stable || exit $?
+                else ui_download 'pnpm latest' corepack install --global pnpm@latest || exit $?; fi
             fi
         done
-    )
-    for directory in ${new_versions[@]+"${new_versions[@]}"}; do track_tree node "$directory"; done
-    if [[ "$new_nvm" == true ]]; then track_tree nvm_files "$NVM_DIR"; fi
+    ); then node_status=0; else node_status=$?; fi
+    for directory in ${new_versions[@]+"${new_versions[@]}"}; do track_tree node "$directory" || return $?; done
+    if [[ "$new_nvm" == true ]]; then track_tree nvm_files "$NVM_DIR" || return $?; fi
+    return "$node_status"
 }
 
 usage() {
@@ -526,7 +531,7 @@ usage() {
     ui_columns 'install_hack_nerd_font'
     ui_section 'Tool helpers'
     ui_item 'install_dependencies' 'Choose terminal tools and runtimes to install.'
-    ui_item 'install_nvm' 'Set up NVM, Node LTS and Node package managers.'
+    ui_item 'install_nvm' 'Set up NVM and default Node; provision Corepack, Yarn and pnpm.'
     ui_item 'install_github_cli' 'Install GitHub CLI.'
     ui_item 'install_starship' 'Install the Starship prompt.'
     ui_item 'install_eza' 'Install eza for directory listings.'
@@ -536,7 +541,7 @@ usage() {
     UI_LABEL_WIDTH=0
     ui_columns 'install_xcode_command_line_tools'
     ui_section 'macOS helpers'
-    ui_item 'install_homebrew' 'Install or refresh Homebrew.'
+    ui_item 'install_homebrew' 'Install Homebrew if missing; reuse an existing installation.'
     ui_item 'install_xcode_command_line_tools' 'Install Apple command-line tools.'
 
     ui_section 'Examples'
@@ -552,7 +557,9 @@ usage() {
     ui_section 'Before you start'
     printf '  Run as your normal user. System packages may require sudo.\n'
     printf '  Changes wait for final confirmation. Dry runs never apply changes.\n'
-    printf '  If the network check fails, choose Continue offline to configure only.\n\n'
+    printf '  Tool helpers check network access; configuration and revert helpers skip it.\n'
+    printf '  If the check fails, choose Continue offline. There is no --offline flag.\n'
+    printf '  install_nvm may update Node package managers; use install_dependencies to choose tools.\n\n'
 }
 
 tool_selected() {
@@ -589,6 +596,35 @@ show_tool_choices() {
         fi
     done
     [[ "$selected" == true ]] || ui_value 'Optional tools' 'None selected'
+}
+
+show_helper_tool_choices() {
+    local ids=() id
+    local TOOL_NODE_BIN
+    TOOL_NODE_BIN="$(default_node_bin)" || TOOL_NODE_BIN=''
+    case "$1" in
+        install_nvm)
+            if [[ -s "${NVM_DIR:-$HOME/.nvm}/nvm.sh" ]]; then ui_value 'Reuse' 'NVM'
+            else ui_value 'Install' 'NVM'; fi
+            probe_tool_status node
+            if [[ "$TOOL_STATE" == installed ]]; then ui_value 'Reuse default Node' "$TOOL_NODE_BIN"
+            else ui_value 'Install' 'Node LTS; set the NVM default'; fi
+            ui_value 'Install / update' 'Corepack latest in the default Node runtime'
+            ui_value 'Enable / provision' 'Yarn stable and pnpm latest via Corepack'
+            return ;;
+        install_github_cli) ids=(gh) ;;
+        install_starship) ids=(starship) ;;
+        install_eza) ids=(eza) ;;
+        install_hack_nerd_font) ids=(font) ;;
+        install_zsh_plugins) ids=(autosuggestions highlighting z) ;;
+        install_homebrew) ui_value 'Ensure installed' 'Homebrew; reuse an existing installation'; return ;;
+        install_xcode_command_line_tools) ui_value 'Ensure installed' 'Xcode Command Line Tools; reuse an existing installation'; return ;;
+    esac
+    for id in ${ids[@]+"${ids[@]}"}; do
+        probe_tool_status "$id"
+        if [[ "$TOOL_STATE" == installed ]]; then ui_value 'Reuse' "$(tool_label "$id")"
+        else ui_value 'Install' "$(tool_label "$id")"; fi
+    done
 }
 
 check_prerequisites() {
@@ -642,6 +678,8 @@ plan_tools() {
     local index status
     local TOOL_SELECTABLE_INDICES=()
     local UI_TOOL_NAME_WIDTH=0
+    local TOOL_NODE_BIN
+    TOOL_NODE_BIN="$(default_node_bin)" || TOOL_NODE_BIN=''
     check_prerequisites
     ui_section 'Tool availability' "${#TOOL_IDS[@]}"
     ui_item 'Availability' 'Check local installations. Existing tools are reused; updates are left to you.'
@@ -795,12 +833,15 @@ show_setup_choices() {
         if [[ "$requested" == install_dependencies ]]; then
             ui_section 'Tool actions'
             show_tool_choices
+        elif [[ "$requested" == install_* ]]; then
+            ui_section 'Tool actions'
+            show_helper_tool_choices "$requested"
         fi
     fi
     if [[ "$GIT_PLAN_ENABLED" == true ]]; then
         ui_section 'Git settings'
         show_git_choices
-    elif [[ "$requested" != uninstall && "$requested" != revert_setup && "$requested" != install_dependencies ]]; then
+    elif [[ "$requested" == full || "$requested" == configure_git ]]; then
         ui_section 'Git settings'
         ui_item 'Keep' 'Current Git settings'
     fi

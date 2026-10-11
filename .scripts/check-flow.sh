@@ -73,7 +73,7 @@ grep -q '^Configuration files$' "$CHECK_TMP/review"
     type() { return 1; }
     export NVM_DIR="$HOME/.nvm"
     mkdir -p "$NVM_DIR/versions/node/v24.0.0/bin"
-    printf 'fixture\n' > "$NVM_DIR/nvm.sh"
+    printf 'nvm() { printf "v24.0.0\\n"; }\n' > "$NVM_DIR/nvm.sh"
     for binary in node corepack yarn pnpm; do
         printf '#!/bin/sh\nexit 99\n' > "$NVM_DIR/versions/node/v24.0.0/bin/$binary"
         chmod +x "$NVM_DIR/versions/node/v24.0.0/bin/$binary"
