@@ -31,6 +31,7 @@ load_setup_fixture
 "${BASH}" "$CHECK_DIR/check-flow.sh"
 "${BASH}" "$CHECK_DIR/check-install.sh"
 "${BASH}" "$CHECK_DIR/check-warp.sh"
+"${BASH}" "$CHECK_DIR/check-links.sh"
 
 # Captured prompts must remain readable and honor NO_COLOR and dumb terminals.
 (

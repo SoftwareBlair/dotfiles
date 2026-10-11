@@ -134,6 +134,8 @@ Setup does not add users to the Docker group or change Docker contexts.
 
 ## Configuration
 
+Each linking step checks its reviewed source files before changing its destinations.
+
 ### Shell files
 
 Setup shows each link as `destination -> repo source`:
@@ -310,8 +312,8 @@ network requests. They cover setup and revert, package routing, Git settings,
 backups, ownership, installer failures, previews and Zsh startup. They do not run
 full installations on macOS, Fedora or Debian.
 
-For focused checks, use `check-revert.sh` or `check-install.sh` in `.scripts`.
-Run `bash .scripts/check-bash-compat.sh` for empty-array compatibility, or use a
+For focused checks, use `check-revert.sh`, `check-install.sh` or `check-links.sh`
+in `.scripts`. Run `bash .scripts/check-bash-compat.sh` for empty-array compatibility, or use a
 Bash 3.2 executable with the full suite to check macOS Bash support.
 
 ## License

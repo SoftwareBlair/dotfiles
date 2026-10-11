@@ -19,41 +19,62 @@ run_with_sudo() {
     fi
 }
 
-move_dotfiles() {
-    echo -e "${BackCyan}Moving dotfiles to root...${Off}"
-
-    if [[ $DOTFILES_DIR != $HOME/dotfiles ]]; then
-        mv $DOTFILES_DIR $HOME
-        DOTFILES_DIR=$HOME/dotfiles
-    else
-        echo -e "${Yellow}Dotfiles are already in home directory.${Off}"
-    fi
+# All configuration planners use the same file-state classification.
+link_action() {
+    local target="$1" source="$2" policy="${3:-replace}"
+    if [[ -L "$target" && "$(readlink "$target")" == "$source" ]]; then LINK_ACTION=keep
+    elif [[ -e "$target" || -L "$target" ]]; then LINK_ACTION="$policy"
+    else LINK_ACTION=create; fi
 }
 
-remove_git_origin_remote() {
-    echo -e "\n"
-    echo -e "${BackCyan}Git Origin Remote${Off}"
-    echo -e "${Red}Removing the git origin remote is recommended so that you can use this repo as a template for your own dotfiles.${Off}"
+plan_link_actions() {
+    local index policy="${1:-replace}"
+    LINK_PLAN_ACTIONS=()
+    for ((index=0; index<${#LINK_PLAN_TARGETS[@]}; index++)); do
+        link_action "${LINK_PLAN_TARGETS[$index]}" "${LINK_PLAN_SOURCES[$index]}" "$policy"
+        LINK_PLAN_ACTIONS+=("$LINK_ACTION")
+    done
+}
 
-    echo -e "${Purple}Do you want to remove the git origin remote? (y/n): ${Off}"
-    read remove_git_origin
-    if [[ $remove_git_origin = [Yy]* ]]; then
-        echo -e "${Blue}Removing the git origin remote...${Off}"
-        git remote remove origin
-
-        echo -e "${Green}Do you want to add a new git origin remote? (y/n): ${Off}"
-        read add_git_origin
-        if [[ $add_git_origin = [Yy]* ]]; then
-            echo -e "${Blue}Adding a new git origin remote...${Off}"
-            read git_origin_url
-            git remote add origin $git_origin_url
-        else
-            echo -e "${Yellow}Skipping git origin remote addition and deleting the .git directory...${Off}"
-            rm -rf .git
-        fi
-    else
-        echo -e "${Yellow}Skipping git origin remote removal.${Off}"
+# Validate the entire reviewed plan before changing its first destination.
+apply_link_plan() {
+    local index target source action
+    [[ "${#LINK_PLAN_TARGETS[@]}" == "${#LINK_PLAN_SOURCES[@]}" ]] || return 1
+    if [[ "${SETUP_PLANNED:-false}" == true ]]; then
+        [[ "${#LINK_PLAN_TARGETS[@]}" == "${#LINK_PLAN_ACTIONS[@]}" ]] || return 1
     fi
+    for ((index=0; index<${#LINK_PLAN_TARGETS[@]}; index++)); do
+        target="${LINK_PLAN_TARGETS[$index]}" source="${LINK_PLAN_SOURCES[$index]}"
+        action="${LINK_PLAN_ACTIONS[$index]:-replace}"
+        [[ "$action" != keep ]] || continue
+        if [[ "$source" != "$DOTFILES_DIR/"* || ! -f "$source" ]]; then
+            echo "Configuration source is missing or outside this checkout; rerun setup: $source" >&2
+            return 1
+        fi
+        if [[ "${SETUP_PLANNED:-false}" == true && "$action" == create && ( -e "$target" || -L "$target" ) ]]; then
+            echo "Configuration appeared after planning; rerun setup: $target" >&2
+            return 1
+        fi
+        if [[ "$action" == overwrite && -d "$target" && ! -L "$target" ]]; then
+            echo "Cannot overwrite a directory as a configuration file: $target" >&2
+            return 1
+        fi
+    done
+    for ((index=0; index<${#LINK_PLAN_TARGETS[@]}; index++)); do
+        source="${LINK_PLAN_SOURCES[$index]}"
+        symlink_dotfile "${source#"$DOTFILES_DIR/"}" "${LINK_PLAN_TARGETS[$index]}" || return $?
+    done
+}
+
+shell_configuration_files() {
+    SHELL_TARGETS=("${ZDOTDIR:-$HOME}/.zshrc" "${ZDOTDIR:-$HOME}/.zshenv")
+    SHELL_SOURCES=("$DOTFILES_DIR/.zshrc" "$DOTFILES_DIR/.zshenv")
+}
+
+zed_configuration_files() {
+    local directory="${XDG_CONFIG_HOME:-$HOME/.config}/zed"
+    ZED_TARGETS=("$directory/settings.json" "$directory/themes/houston.json")
+    ZED_SOURCES=("$DOTFILES_DIR/.config/zed/settings.json" "$DOTFILES_DIR/.config/zed/themes/houston.json")
 }
 
 symlink_dotfile() {
@@ -133,13 +154,6 @@ warp_configuration_files() {
     done
 }
 
-unlink_dotfile() {
-    local target="${2:-$HOME/$1}"
-    if [[ -L "$target" && "$(readlink "$target")" == "$DOTFILES_DIR/$1" ]]; then
-        unlink "$target"
-    fi
-}
-
 # Uninstall only configuration owned by this checkout. Package removal is separate.
 configuration_owned() {
     local target="$1" source="$2" kind="${3:-owned_file}"
@@ -206,8 +220,10 @@ plan_uninstall() {
     ui_columns 'Keep unchanged'  'Planned action'
     setup_state_file
     UNINSTALL_CONFIG_STATE_FILE="$SETUP_STATE_FILE"
-    UNINSTALL_TARGETS=("${ZDOTDIR:-$HOME}/.zshrc" "${ZDOTDIR:-$HOME}/.zshenv" "${XDG_CONFIG_HOME:-$HOME/.config}/starship.toml" "${ZDOTDIR:-$HOME}/.zprofile" "${XDG_CONFIG_HOME:-$HOME/.config}/zed/settings.json" "${XDG_CONFIG_HOME:-$HOME/.config}/zed/themes/houston.json")
-    UNINSTALL_SOURCES=("$DOTFILES_DIR/.zshrc" "$DOTFILES_DIR/.zshenv" "$DOTFILES_DIR/.config/starship.toml" "" "$DOTFILES_DIR/.config/zed/settings.json" "$DOTFILES_DIR/.config/zed/themes/houston.json")
+    shell_configuration_files
+    zed_configuration_files
+    UNINSTALL_TARGETS=("${SHELL_TARGETS[@]}" "${XDG_CONFIG_HOME:-$HOME/.config}/starship.toml" "${ZDOTDIR:-$HOME}/.zprofile" "${ZED_TARGETS[@]}")
+    UNINSTALL_SOURCES=("${SHELL_SOURCES[@]}" "$DOTFILES_DIR/.config/starship.toml" "" "${ZED_SOURCES[@]}")
     UNINSTALL_CONFIG_KINDS=(owned_file owned_file owned_file owned_file owned_file owned_file)
     warp_configuration_files
     UNINSTALL_TARGETS+=(${WARP_TARGETS[@]+"${WARP_TARGETS[@]}"})

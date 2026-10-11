@@ -12,6 +12,7 @@ source "$SCRIPT_DIR/linux.sh"
 source "$SCRIPT_DIR/state.sh"
 source "$SCRIPT_DIR/tools.sh"
 source "$SCRIPT_DIR/network.sh"
+source "$SCRIPT_DIR/commands.sh"
 PREREQUISITE_LABELS=() PREREQUISITE_STATES=()
 
 install_xcode_command_line_tools() {
@@ -146,22 +147,17 @@ show_recommended_git_settings() {
 }
 
 plan_zed_configuration() {
-    local directory="${XDG_CONFIG_HOME:-$HOME/.config}/zed" index
-    ZED_PLAN_TARGETS=("$directory/settings.json" "$directory/themes/houston.json")
-    ZED_PLAN_SOURCES=("$DOTFILES_DIR/.config/zed/settings.json" "$DOTFILES_DIR/.config/zed/themes/houston.json")
+    zed_configuration_files
+    ZED_PLAN_TARGETS=("${ZED_TARGETS[@]}")
+    ZED_PLAN_SOURCES=("${ZED_SOURCES[@]}")
+    ZED_PLAN_ACTIONS=()
     plan_git_boolean ZED_PLAN_ENABLED 'Link the repo Zed settings and Houston theme?' \
         'Back up existing settings and theme files, then link these repo files after final confirmation. Zed itself is not installed.' \
         'Keep existing Zed settings and themes unchanged.' || return 1
     if [[ "$ZED_PLAN_ENABLED" == true ]]; then
-        for index in 0 1; do
-            if [[ -L "${ZED_PLAN_TARGETS[$index]}" && "$(readlink "${ZED_PLAN_TARGETS[$index]}")" == "${ZED_PLAN_SOURCES[$index]}" ]]; then
-                ZED_PLAN_ACTIONS+=(keep)
-            elif [[ -e "${ZED_PLAN_TARGETS[$index]}" || -L "${ZED_PLAN_TARGETS[$index]}" ]]; then
-                ZED_PLAN_ACTIONS+=(replace)
-            else
-                ZED_PLAN_ACTIONS+=(create)
-            fi
-        done
+        local LINK_PLAN_TARGETS=("${ZED_PLAN_TARGETS[@]}") LINK_PLAN_SOURCES=("${ZED_PLAN_SOURCES[@]}") LINK_PLAN_ACTIONS=()
+        plan_link_actions replace
+        ZED_PLAN_ACTIONS=(${LINK_PLAN_ACTIONS[@]+"${LINK_PLAN_ACTIONS[@]}"})
     fi
 }
 
@@ -171,8 +167,7 @@ apply_zed_configuration() {
     local LINK_PLAN_TARGETS=(${ZED_PLAN_TARGETS[@]+"${ZED_PLAN_TARGETS[@]}"})
     local LINK_PLAN_SOURCES=(${ZED_PLAN_SOURCES[@]+"${ZED_PLAN_SOURCES[@]}"})
     local LINK_PLAN_ACTIONS=(${ZED_PLAN_ACTIONS[@]+"${ZED_PLAN_ACTIONS[@]}"})
-    symlink_dotfile '.config/zed/settings.json' "${ZED_PLAN_TARGETS[0]}" || return $?
-    symlink_dotfile '.config/zed/themes/houston.json' "${ZED_PLAN_TARGETS[1]}"
+    apply_link_plan
 }
 
 # Check existing signing configuration without unlocking keys or starting agents.
@@ -411,18 +406,21 @@ PROFILE
 }
 
 symlink_dotfiles() {
-    symlink_dotfile ".zshrc" "${ZDOTDIR:-$HOME}/.zshrc" || return $?
-    symlink_dotfile ".zshenv" "${ZDOTDIR:-$HOME}/.zshenv" || return $?
+    if [[ "${SETUP_PLANNED:-false}" != true ]]; then
+        shell_configuration_files
+        local LINK_PLAN_TARGETS=("${SHELL_TARGETS[@]}") LINK_PLAN_SOURCES=("${SHELL_SOURCES[@]}") LINK_PLAN_ACTIONS=()
+    fi
+    apply_link_plan || return $?
     create_zprofile
 }
 
 symlink_warp() {
-    local index relative
-    warp_configuration_files
-    for ((index=0; index<${#WARP_TARGETS[@]}; index++)); do
-        relative="${WARP_SOURCES[$index]#"$DOTFILES_DIR/"}"
-        symlink_dotfile "$relative" "${WARP_TARGETS[$index]}" || return $?
-    done
+    if [[ "${SETUP_PLANNED:-false}" != true ]]; then
+        warp_configuration_files
+        local LINK_PLAN_TARGETS=(${WARP_TARGETS[@]+"${WARP_TARGETS[@]}"})
+        local LINK_PLAN_SOURCES=(${WARP_SOURCES[@]+"${WARP_SOURCES[@]}"}) LINK_PLAN_ACTIONS=()
+    fi
+    apply_link_plan
 }
 
 plan_warp_configuration() {
@@ -442,8 +440,8 @@ plan_warp_configuration() {
     printf '\n'
     for ((index=0; index<${#LINK_PLAN_TARGETS[@]}; index++)); do
         ui_symlink "${LINK_PLAN_TARGETS[$index]}" "${LINK_PLAN_SOURCES[$index]}"
-        if [[ ( -e "${LINK_PLAN_TARGETS[$index]}" || -L "${LINK_PLAN_TARGETS[$index]}" ) &&
-            ! ( -L "${LINK_PLAN_TARGETS[$index]}" && "$(readlink "${LINK_PLAN_TARGETS[$index]}")" == "${LINK_PLAN_SOURCES[$index]}" ) ]]; then existing=true; fi
+        link_action "${LINK_PLAN_TARGETS[$index]}" "${LINK_PLAN_SOURCES[$index]}"
+        [[ "$LINK_ACTION" != replace ]] || existing=true
     done
     if [[ "$existing" == true ]]; then
         printf '\n  Your next choice applies to existing files that need replacement.\n'
@@ -451,11 +449,7 @@ plan_warp_configuration() {
         ui_link_choice || return 1
         policy="$LINK_CHOICE"
     fi
-    for ((index=0; index<${#LINK_PLAN_TARGETS[@]}; index++)); do
-        if [[ -L "${LINK_PLAN_TARGETS[$index]}" && "$(readlink "${LINK_PLAN_TARGETS[$index]}")" == "${LINK_PLAN_SOURCES[$index]}" ]]; then LINK_PLAN_ACTIONS+=(keep)
-        elif [[ -e "${LINK_PLAN_TARGETS[$index]}" || -L "${LINK_PLAN_TARGETS[$index]}" ]]; then LINK_PLAN_ACTIONS+=("$policy")
-        else LINK_PLAN_ACTIONS+=(create); fi
-    done
+    plan_link_actions "$policy"
     ui_value 'Apply later' 'Links are created only after final confirmation.' "$UI_SUCCESS"
 }
 
@@ -562,31 +556,7 @@ usage() {
     ui_item '--plain' 'Use numbered selections and static output, including in a terminal.'
     ui_item '-c COMMAND' 'Run one helper instead of the full setup.'
 
-    UI_LABEL_WIDTH=0
-    ui_columns 'symlink_dotfiles'
-    ui_section 'Configuration and revert helpers'
-    ui_item 'configure_git' 'Choose Git identity, editor and common settings.'
-    ui_item 'symlink_dotfiles' 'Link shell files and optionally create .zprofile.'
-    ui_item 'symlink_warp' 'Link Warp settings, themes and tab configs.'
-    ui_item 'uninstall' 'Choose backups to restore and optional package removal.'
-    ui_item 'revert_setup' 'Alias for uninstall.'
-
-    UI_LABEL_WIDTH=0
-    ui_columns 'install_hack_nerd_font'
-    ui_section 'Tool helpers'
-    ui_item 'install_dependencies' 'Choose terminal tools and runtimes to install.'
-    ui_item 'install_nvm' 'Set up NVM and default Node; provision Corepack, Yarn and pnpm.'
-    ui_item 'install_github_cli' 'Install GitHub CLI.'
-    ui_item 'install_starship' 'Install the Starship prompt.'
-    ui_item 'install_eza' 'Install eza for directory listings.'
-    ui_item 'install_zsh_plugins' 'Install autosuggestions, syntax highlighting and z.'
-    ui_item 'install_hack_nerd_font' 'Install Hack Nerd Font.'
-
-    UI_LABEL_WIDTH=0
-    ui_columns 'install_xcode_command_line_tools'
-    ui_section 'macOS helpers'
-    ui_item 'install_homebrew' 'Install Homebrew if missing; reuse an existing installation.'
-    ui_item 'install_xcode_command_line_tools' 'Install Apple command-line tools.'
+    show_helper_help
 
     ui_section 'Examples'
     UI_LABEL_WIDTH=0
@@ -656,14 +626,11 @@ show_helper_tool_choices() {
             ui_value 'Install / update' 'Corepack latest in the default Node runtime'
             ui_value 'Enable / provision' 'Yarn stable and pnpm latest via Corepack'
             return ;;
-        install_github_cli) ids=(gh) ;;
-        install_starship) ids=(starship) ;;
-        install_eza) ids=(eza) ;;
-        install_hack_nerd_font) ids=(font) ;;
-        install_zsh_plugins) ids=(autosuggestions highlighting z) ;;
         install_homebrew) ui_value 'Ensure installed' 'Homebrew; reuse an existing installation'; return ;;
         install_xcode_command_line_tools) ui_value 'Ensure installed' 'Xcode Command Line Tools; reuse an existing installation'; return ;;
     esac
+    lookup_helper_command "$1" || return 1
+    read -r -a ids <<< "$HELPER_TOOLS"
     for id in ${ids[@]+"${ids[@]}"}; do
         probe_tool_status "$id"
         if [[ "$TOOL_STATE" == installed ]]; then ui_value 'Reuse' "$(tool_label "$id")"
@@ -776,15 +743,14 @@ print_setup_preview() {
 }
 
 plan_shell_configuration() {
-    local target source index config_steps=0
+    local index config_steps=0
     local UI_LABEL_WIDTH=0 UI_LINK_NAME_WIDTH=0
-    LINK_PLAN_TARGETS=() LINK_PLAN_SOURCES=() LINK_PLAN_ACTIONS=()
-    local targets=("${ZDOTDIR:-$HOME}/.zshrc" "${ZDOTDIR:-$HOME}/.zshenv")
-    local sources=("$DOTFILES_DIR/.zshrc" "$DOTFILES_DIR/.zshenv")
+    shell_configuration_files
+    LINK_PLAN_TARGETS=("${SHELL_TARGETS[@]}") LINK_PLAN_SOURCES=("${SHELL_SOURCES[@]}") LINK_PLAN_ACTIONS=()
     local existing_files=''
     UI_LABEL_WIDTH=0
     ui_columns 'Zsh folder' 'Existing files'
-    ui_symlink_columns ${targets[@]+"${targets[@]}"}
+    ui_symlink_columns ${LINK_PLAN_TARGETS[@]+"${LINK_PLAN_TARGETS[@]}"}
     ui_section 'Shell configuration' 2
     ui_step 1 2 'Personal login profile'
     UI_TOTAL=0 UI_STEP=1
@@ -794,12 +760,12 @@ plan_shell_configuration() {
     printf '  Zsh will load the repo configuration through these links.\n'
     ui_value 'Zsh folder' "${ZDOTDIR:-$HOME}"
     printf '  Each arrow points from a file in this folder to its repo source.\n\n'
-    for index in 0 1; do
-        ui_symlink "${targets[$index]}" "${sources[$index]}"
-        if [[ ( -e "${targets[$index]}" || -L "${targets[$index]}" ) &&
-            ! ( -L "${targets[$index]}" && "$(readlink "${targets[$index]}")" == "${sources[$index]}" ) ]]; then
+    for ((index=0; index<${#LINK_PLAN_TARGETS[@]}; index++)); do
+        ui_symlink "${LINK_PLAN_TARGETS[$index]}" "${LINK_PLAN_SOURCES[$index]}"
+        link_action "${LINK_PLAN_TARGETS[$index]}" "${LINK_PLAN_SOURCES[$index]}"
+        if [[ "$LINK_ACTION" == replace ]]; then
             config_steps=$((config_steps + 1))
-            existing_files+="${existing_files:+, }${targets[$index]##*/}"
+            existing_files+="${existing_files:+, }${LINK_PLAN_TARGETS[$index]##*/}"
         fi
     done
     local policy=replace
@@ -815,19 +781,7 @@ plan_shell_configuration() {
         printf '  No choices needed. Missing links will be created; existing repo links will be kept.\n'
     fi
     ui_value 'Apply later' 'Links are created only after final confirmation.' "$UI_SUCCESS"
-    for index in 0 1; do
-        target="${targets[$index]}"
-        source="${sources[$index]}"
-        LINK_PLAN_TARGETS+=("$target")
-        LINK_PLAN_SOURCES+=("$source")
-        if [[ -L "$target" && "$(readlink "$target")" == "$source" ]]; then
-            LINK_PLAN_ACTIONS+=(keep)
-        elif [[ -e "$target" || -L "$target" ]]; then
-            LINK_PLAN_ACTIONS+=("$policy")
-        else
-            LINK_PLAN_ACTIONS+=(create)
-        fi
-    done
+    plan_link_actions "$policy"
 }
 
 collect_setup_choices() {
@@ -972,12 +926,8 @@ main() {
     detect_platform
     if [[ "${1:-}" == -c && $# == 2 ]]; then
         requested="$2"
-        case "$requested" in
-            uninstall|revert_setup|configure_git|symlink_dotfiles|symlink_warp|install_nvm|install_dependencies|install_github_cli|install_starship|install_eza|install_zsh_plugins|install_hack_nerd_font) ;;
-            install_xcode_command_line_tools|install_homebrew)
-                [[ "$PLATFORM" == macos ]] || { echo "$requested is macOS-only." >&2; return 1; } ;;
-            *) echo "Unknown command: $requested" >&2; return 1 ;;
-        esac
+        lookup_helper_command "$requested" || { echo "Unknown command: $requested" >&2; return 1; }
+        [[ -n "$HELPER_FUNCTION" ]] || { echo "$requested is macOS-only." >&2; return 1; }
     elif [[ $# != 0 ]]; then
         usage
         return 1
@@ -1067,35 +1017,7 @@ main() {
     esac
     if [[ "${1:-}" == -c ]]; then
         [[ $# == 2 ]] || { usage; return 1; }
-        case "$2" in
-            uninstall|revert_setup)
-                local revert_steps=1
-                if [[ "$UNINSTALL_PACKAGES" == true ]] && (( ${#UNINSTALL_VALUES[@]} > 0 )); then revert_steps=2; fi
-                APPLY_TASK='Restore backups and remove configuration'
-                ui_step 1 "$revert_steps" "$APPLY_TASK"
-                revert_setup || exit $?
-                if (( revert_steps == 2 )); then APPLY_TASK='Remove selected packages and runtimes'; ui_step 2 2 "$APPLY_TASK"; fi
-                remove_tracked_packages || exit $? ;;
-            configure_git|symlink_dotfiles|symlink_warp) "$2" || exit $? ;;
-            install_nvm|install_github_cli) "$2" ;;
-            install_dependencies) install_dependencies || exit $?
-                if tool_selected node; then install_nvm || exit $?; fi ;;
-            install_starship|install_eza|install_zsh_plugins|install_hack_nerd_font)
-                if [[ "$PLATFORM" == macos ]]; then
-                    "$2"
-                else
-                    case "$2" in
-                        install_starship) install_linux_starship ;;
-                        install_eza) install_linux_eza ;;
-                        install_zsh_plugins) install_linux_plugins ;;
-                        install_hack_nerd_font) install_linux_hack_nerd_font ;;
-                    esac
-                fi ;;
-            install_xcode_command_line_tools|install_homebrew)
-                [[ "$PLATFORM" == macos ]] || { echo "$2 is macOS-only." >&2; return 1; }
-                "$2" ;;
-            *) echo "Unknown command: $2" >&2; return 1 ;;
-        esac
+        "$HELPER_FUNCTION" || exit $?
     elif [[ $# == 0 ]]; then
         local apply_steps=4 git_step=2 shell_step=3
         if [[ "$NETWORK_STATE" == offline ]]; then
