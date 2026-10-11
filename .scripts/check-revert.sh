@@ -14,7 +14,7 @@ source "$CHECK_DIR/setup.sh"
 detect_platform() { PLATFORM=arch; }
 sudo() { echo 'Unexpected sudo invocation' >&2; exit 1; }
 ui_init
-git_choices=$'y\nSetup User\nsetup@example.invalid\n\nnone\n\ny'
+git_choices=$'y\nSetup User\nsetup@example.invalid\n\nn\nn\ny'
 
 # Backed-up Git, shell files and a setup-created profile return to their originals.
 printf '[user]\n name = Original User\n email = original@example.invalid\n[custom]\n value = keep-me\n' > "$GIT_CONFIG_GLOBAL"
@@ -31,7 +31,7 @@ diff -r "$HOME" "$CHECK_TMP/before-revert"
 grep -q 'Press Enter to exit' "$CHECK_TMP/dry-revert"
 ! grep -q 'Finish dry run?' "$CHECK_TMP/dry-revert"
 # Revert uses the setup UI and shows only existing configuration in its review.
-grep -q 'Step 1 of 1  Select configuration actions' "$CHECK_TMP/dry-revert"
+grep -q 'Configuration and backups' "$CHECK_TMP/dry-revert"
 grep -q 'Restore file' "$CHECK_TMP/dry-revert"
 grep -q 'From backup' "$CHECK_TMP/dry-revert"
 grep -q 'Remove file' "$CHECK_TMP/dry-revert"
@@ -40,7 +40,7 @@ grep -q 'Review & confirm' "$CHECK_TMP/dry-revert"
 ! grep -q 'Current Git settings' "$CHECK_TMP/dry-revert"
 ! grep -q $'\033' "$CHECK_TMP/dry-revert"
 main --dry-run -c uninstall <<< $'2\n\n' > "$CHECK_TMP/dry-remove"
-grep -q 'Remove link.*.zshrc.* -> ' "$CHECK_TMP/dry-remove"
+grep -q 'Restore file.*.zshenv' "$CHECK_TMP/dry-remove"
 diff -r "$HOME" "$CHECK_TMP/before-revert"
 main -c uninstall <<< $'all\n\nn' > "$CHECK_TMP/cancel-revert"
 diff -r "$HOME" "$CHECK_TMP/before-revert"
@@ -68,7 +68,7 @@ git config --global custom.later 'personal addition'
 main -c uninstall <<< $'\ny' > "$CHECK_TMP/edited-git"
 [[ "$(git config --global custom.later)" == 'personal addition' && -f "$SETUP_STATE_FILE" ]]
 grep -q 'Keep unchanged.*.gitconfig' "$CHECK_TMP/edited-git"
-grep -q 'Select configuration actions' "$CHECK_TMP/edited-git"
+grep -q 'Configuration and backups' "$CHECK_TMP/edited-git"
 # Explicit approval can restore an edited Git file too.
 main -c uninstall <<< $'all\n\n\ny' > /dev/null
 cmp "$CHECK_TMP/linked-git" "$CHECK_TMP/original-git"
@@ -133,37 +133,6 @@ ln -s "$CHECK_TMP/external/tool" "$HOME/tool"
 plan_package_removal <<< $'all\n' > /dev/null
 remove_tracked_packages > /dev/null
 [[ -L "$HOME/tool" && -f "$CHECK_TMP/external/tool" ]]
-
-# Updating Node must offer to restore an existing default alias, keeping old runtimes.
-(
-    export HOME="$CHECK_TMP/nvm-home" ZDOTDIR="$CHECK_TMP/nvm-home"
-    export NVM_DIR="$HOME/.nvm" XDG_STATE_HOME="$HOME/.state" XDG_CONFIG_HOME="$HOME/.config"
-    mkdir -p "$NVM_DIR/alias" "$NVM_DIR/versions/node/v20.0.0/bin"
-    printf 'v20.0.0\n' > "$NVM_DIR/alias/default"
-    cat > "$NVM_DIR/nvm.sh" <<'NVM'
-nvm() {
-    case "$*" in
-        'version default') printf 'v20.0.0\n' ;;
-        'install --lts')
-            mkdir -p "$NVM_DIR/versions/node/v22.0.0/bin"
-            printf 'new node\n' > "$NVM_DIR/versions/node/v22.0.0/bin/node" ;;
-        'alias default lts/*') printf 'lts/*\n' > "$NVM_DIR/alias/default" ;;
-        'use default') export NVM_BIN="$NVM_DIR/versions/node/v22.0.0/bin" ;;
-        *) return 1 ;;
-    esac
-}
-NVM
-    PLATFORM=arch TRACK_INSTALLS=true SETUP_PLANNED=true NETWORK_STATE=online
-    TOOL_SELECTION_SET=true TOOL_IDS=(node) TOOL_CHOICES=(true) TOOL_STATES=(update)
-    setup_state_file
-    install_nvm > /dev/null
-    [[ "$(cat "$NVM_DIR/alias/default")" == 'lts/*' ]]
-    main -c uninstall <<< $'all\n\n\ny' > /dev/null
-    [[ "$(cat "$NVM_DIR/alias/default")" == v20.0.0 ]]
-    [[ -d "$NVM_DIR/versions/node/v20.0.0" && -d "$NVM_DIR/versions/node/v22.0.0" ]]
-    main -c uninstall <<< $'all\n\nall\n\ny' > /dev/null
-    [[ -d "$NVM_DIR/versions/node/v20.0.0" && ! -e "$NVM_DIR/versions/node/v22.0.0" ]]
-)
 
 # Backups from another checkout can be selected without altering its source.
 (

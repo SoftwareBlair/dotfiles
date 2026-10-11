@@ -13,18 +13,18 @@ source "$CHECK_DIR/setup.sh"
 PLATFORM=arch
 ui_init
 # Invalid answers retry the same field, while unknown editors preserve commands.
-plan_git_configuration <<< $'maybe\ny\n\n   \nDeveloper\n\ndev@example.invalid\nvim\nnone\n\n' > "$CHECK_TMP/vim"
+plan_git_configuration <<< $'maybe\ny\n\n   \nDeveloper\n\ndev@example.invalid\nvim\nn\nn' > "$CHECK_TMP/vim"
 [[ "$GIT_PLAN_NAME" == Developer && "$GIT_PLAN_EMAIL" == dev@example.invalid && "$GIT_PLAN_EDITOR" == vim ]]
 grep -q 'Git name is required' "$CHECK_TMP/vim"
 grep -q 'Git email is required' "$CHECK_TMP/vim"
 grep -q 'Enter y or n' "$CHECK_TMP/vim"
 ! grep -q 'Append --wait' "$CHECK_TMP/vim"
-plan_git_configuration <<< $'y\nDeveloper\ndev@example.invalid\ncustom-editor\n\nnone\n\n' > /dev/null
+plan_git_configuration <<< $'y\nDeveloper\ndev@example.invalid\ncustom-editor\n\nn\nn' > /dev/null
 [[ "$GIT_PLAN_EDITOR" == custom-editor ]]
-plan_git_configuration <<< $'y\nDeveloper\ndev@example.invalid\nzed --wait\nn\nnone\n\n' > "$CHECK_TMP/zed"
+plan_git_configuration <<< $'y\nDeveloper\ndev@example.invalid\nzed --wait\nn\nn\nn' > "$CHECK_TMP/zed"
 [[ "$GIT_PLAN_EDITOR" == 'zed --wait' ]]
 ! grep -q 'Append --wait' "$CHECK_TMP/zed"
-plan_git_configuration <<< $'y\nDeveloper\ndev@example.invalid\nzed\n\nn\nnone\n\n' > /dev/null
+plan_git_configuration <<< $'y\nDeveloper\ndev@example.invalid\nzed\n\nn\nn\nn' > /dev/null
 [[ "$GIT_PLAN_EDITOR" == 'zed --wait' ]]
 # No new filters without LFS; preserve existing personal LFS values.
 GIT_PLAN_LFS=false SETUP_PLANNED=true
@@ -55,27 +55,51 @@ done
 git config --global gpg.program "$CHECK_TMP/missing-gpg"
 plan_git_configuration <<< $'y\nDeveloper\ndev@example.invalid\n\n\nn' > "$CHECK_TMP/deferred"
 [[ "$GIT_PLAN_SIGN" == false ]]
-grep -q 'signing program is missing' "$CHECK_TMP/deferred"
+grep -q 'Signing program is missing' "$CHECK_TMP/deferred"
 show_git_choices >> "$CHECK_TMP/deferred"
-grep -q 'Deferred: commit signing is disabled' "$CHECK_TMP/deferred"
+grep -q 'gpgsign.*false' "$CHECK_TMP/deferred"
 plan_git_configuration <<< $'y\nDeveloper\ndev@example.invalid\n\n\n\n' > /dev/null
+[[ "$GIT_PLAN_SIGN" == false ]]
+show_git_choices > "$CHECK_TMP/unsigned-review"
+! grep -q 'Signing readiness' "$CHECK_TMP/unsigned-review"
+plan_git_configuration <<< $'y\nDeveloper\ndev@example.invalid\n\n\ny' > /dev/null
 [[ "$GIT_PLAN_SIGN" == true ]]
-# Secret-key detection never creates a new GPG home or starts an agent.
+# Signing inspects configuration only, never executing a configured program.
 cat > "$CHECK_TMP/gpg" <<'GPG'
 #!/bin/bash
-printf '%s\n' "$@" > "$HOME/gpg-arguments"
-printf 'sec:u:2048:1:EXAMPLE:0:0:::::sc:\n'
+printf 'called\n' > "$HOME/gpg-called"
 GPG
 chmod +x "$CHECK_TMP/gpg"
 git config --global gpg.program "$CHECK_TMP/gpg"
+git config --global user.signingkey EXAMPLE
 check_git_signing
-[[ "$GIT_SIGNING_KEY_FOUND" == false && ! -e "$GNUPGHOME" && ! -e "$HOME/gpg-arguments" ]]
-mkdir -p "$GNUPGHOME"
-touch "$GNUPGHOME/pubring.kbx" "$GNUPGHOME/trustdb.gpg"
-check_git_signing
-[[ "$GIT_SIGNING_KEY_FOUND" == true ]]
-grep -qx -- '--no-autostart' "$HOME/gpg-arguments"
-grep -qx -- '--no-auto-check-trustdb' "$HOME/gpg-arguments"
+[[ ! -e "$GNUPGHOME" && ! -e "$HOME/gpg-called" ]]
+grep -q 'Signing program and key setting found' <<< "$GIT_SIGNING_STATUS"
+plan_git_configuration <<< $'y\nDeveloper\ndev@example.invalid\n\n\n\n' > /dev/null
+[[ "$GIT_PLAN_SIGN" == true ]]
+# Declining recommended settings preserves existing values while identity is updated.
+git config --global pull.rebase false
+git config --global rerere.enabled false
+GIT_PLAN_RECOMMENDED=false GIT_PLAN_SIGN=false GIT_PLAN_LFS=false
+configure_git > /dev/null
+[[ "$(git config --global pull.rebase)" == false && "$(git config --global rerere.enabled)" == false ]]
+GIT_PLAN_RECOMMENDED=true
+configure_git > /dev/null
+[[ "$(git config --global pull.rebase)" == true && "$(git config --global rerere.enabled)" == true ]]
+# Enter reuses the effective global identity, including values from includes.
+(
+    printf '[user]\n name = Included Developer\n email = included@example.invalid\n' > "$CHECK_TMP/identity.gitconfig"
+    git config --global --unset-all user.name
+    git config --global --unset-all user.email
+    git config --global include.path "$CHECK_TMP/identity.gitconfig"
+    before="$(cksum < "$GIT_CONFIG_GLOBAL")"
+    plan_git_configuration <<< $'y\n\n\n\nn\nn' > "$CHECK_TMP/default-identity"
+    [[ "$GIT_PLAN_NAME" == 'Included Developer' && "$GIT_PLAN_EMAIL" == included@example.invalid ]]
+    [[ "$(cksum < "$GIT_CONFIG_GLOBAL")" == "$before" ]]
+    grep -q 'Enter keeps: Included Developer' "$CHECK_TMP/default-identity"
+    ! grep -q 'Step 1 of 1' "$CHECK_TMP/default-identity"
+    grep -q '^Git behavior$' "$CHECK_TMP/default-identity"
+)
 # Operational planning errors are not reported as cancellation/success.
 (
     detect_platform() { PLATFORM=arch; }

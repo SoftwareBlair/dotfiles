@@ -56,7 +56,7 @@ COLOR_CHECK
     ) > "$CHECK_TMP/prompt-output"
     ! LC_ALL=C grep -q $'\033' "$CHECK_TMP/prompt-output"
     rg -Fq 'path with %s and spaces' "$CHECK_TMP/prompt-output"
-    rg -Fq 'Starship is already installed.' "$CHECK_TMP/prompt-output"
+    rg -q 'Keep installed.*Starship' "$CHECK_TMP/prompt-output"
 )
 
 # Shared Homebrew installation preserves formula/cask arguments and update choices.
@@ -75,10 +75,10 @@ COLOR_CHECK
     cmp "$CHECK_TMP/homebrew-helper-expected" "$CHECK_TMP/homebrew-helper-commands"
     fixture_update=y
     install_homebrew_tool font Font fixture_update > /dev/null
-    [[ "$(tail -1 "$CHECK_TMP/homebrew-helper-commands")" == 'upgrade font-hack-nerd-font' ]]
+    cmp "$CHECK_TMP/homebrew-helper-expected" "$CHECK_TMP/homebrew-helper-commands"
     SETUP_PLANNED=false
     install_homebrew_tool eza eza fixture_update <<< n > /dev/null
-    [[ "$(wc -l < "$CHECK_TMP/homebrew-helper-commands")" -eq 4 ]]
+    [[ "$(wc -l < "$CHECK_TMP/homebrew-helper-commands")" -eq 3 ]]
 )
 
 # Keep palette definitions out of callers; terminal controls such as clearing
@@ -108,112 +108,6 @@ COLOR_CHECK
     actual="$(cat "$CHECK_TMP/git-status-colors")"
     expected="$(printf '%b' "${Red}● ${Off}${Yellow}● ${Off}${Green}● ${Off}")"
     [[ "$actual" == "$expected" ]]
-)
-
-# Prerequisite checks report missing and installed requirements without installs.
-(
-    [[ "$(installation_status_text current)" == 'Installed: up to date' ]]
-    [[ "$(installation_status_text update)" == 'Installed: out of date' ]]
-    [[ "$(installation_status_text missing)" == 'Not installed' ]]
-    [[ "$(installation_status_text unknown)" == 'Installed: update status unavailable' ]]
-    # Verify the shared palette mapping independently of terminal color support.
-    UI_SUCCESS="$Mint" UI_PROGRESS="$Yellow" UI_MISSING="$Red" UI_MUTED="$Gray"
-    [[ "$(ui_installation_color current)" == "$Mint" ]]
-    [[ "$(ui_installation_color update)" == "$Yellow" ]]
-    [[ "$(ui_installation_color missing)" == "$Red" ]]
-    [[ "$(ui_installation_color unknown)" == "$Gray" ]]
-    ui_init
-    package_installed() { [[ "$1" == git ]]; }
-    native_tool_status() { TOOL_STATE=current; }
-    run_with_sudo() { echo 'Prerequisite check requested installation' >&2; exit 1; }
-    for PLATFORM in arch fedora debian; do
-        check_prerequisites > "$CHECK_TMP/prerequisite-output"
-        rg -q 'Zsh.*Not installed' "$CHECK_TMP/prerequisite-output"
-        rg -q 'Git.*Installed: up to date' "$CHECK_TMP/prerequisite-output"
-        rg -q 'curl.*Not installed' "$CHECK_TMP/prerequisite-output"
-        rg -q 'CA certificates.*Not installed' "$CHECK_TMP/prerequisite-output"
-        ! LC_ALL=C grep -q $'\033' "$CHECK_TMP/prerequisite-output"
-    done
-    ! rg -q 'Checking [0-9]+ of' "$CHECK_TMP/prerequisite-output"
-    rg -qx 'Prerequisites' "$CHECK_TMP/prerequisite-output"
-    ! rg -q '\[=+\]' "$CHECK_TMP/prerequisite-output"
-    {
-        ui_scan_progress 0 4
-        ui_scan_progress 2 4
-        ui_scan_progress 4 4
-    } > "$CHECK_TMP/progress-output"
-    [[ "$(cat "$CHECK_TMP/progress-output")" == '  [============================================================] 100%' ]]
-    PLATFORM=macos
-    xcode-select() { [[ "$1" == -p ]] && return 1; }
-    command() {
-        if [[ "$*" == '-v brew' ]]; then return 1; fi
-        builtin command "$@"
-    }
-    check_prerequisites > "$CHECK_TMP/prerequisite-output"
-    rg -q 'Xcode Command Line Tools.*Not installed' "$CHECK_TMP/prerequisite-output"
-    rg -q 'Homebrew.*Not installed' "$CHECK_TMP/prerequisite-output"
-    xcode-select() { [[ "$1" == -p ]]; }
-    command() {
-        if [[ "$*" == '-v brew' ]]; then return 0; fi
-        builtin command "$@"
-    }
-    check_prerequisites > "$CHECK_TMP/prerequisite-output"
-    [[ "$(rg -c 'Installed: update status unavailable' "$CHECK_TMP/prerequisite-output")" == 2 ]]
-)
-
-# Different name/version lengths, including missing versions, keep statuses aligned.
-(
-    PLATFORM=arch
-    package_installed() { return 1; }
-    probe_tool_status() {
-        TOOL_VERSION=1.0.0 TOOL_STATE=current TOOL_CACHED=false
-        case "$1" in
-            eza) TOOL_VERSION=2:22.333.444-1 TOOL_STATE=update ;;
-            bun) TOOL_VERSION='' TOOL_STATE=missing ;;
-            corepack) TOOL_VERSION=0.31.0 TOOL_STATE=unknown ;;
-        esac
-    }
-    plan_tools <<< $'none\n' > "$CHECK_TMP/aligned-tools-output"
-    awk '
-        /Tool availability/ {table=1}
-        /Tool checks complete/ {table=0}
-        table && match($0, /Installed:|Not installed/) {
-            if (count && position != RSTART) failed=1
-            position=RSTART; count++
-        }
-        END {exit (failed || count != 16)}
-    ' "$CHECK_TMP/aligned-tools-output"
-    ! rg -q 'Checking [0-9]+ of' "$CHECK_TMP/aligned-tools-output"
-)
-
-# Current tools are hidden; visible numbering maps to the correct tool and
-# selecting all still activates already-current Node/Corepack dependencies.
-(
-    PLATFORM=arch
-    package_installed() { return 1; }
-    probe_tool_status() {
-        TOOL_VERSION=1.0.0 TOOL_STATE=current TOOL_CACHED=false
-        case "$1" in gh) TOOL_STATE=update ;; yarn) TOOL_STATE=missing TOOL_VERSION='' ;; bun) TOOL_STATE=unknown ;; esac
-    }
-    plan_tools <<< $'none\n3\n' > "$CHECK_TMP/filtered-tools-output"
-    tool_selected bun && ! tool_selected gh && ! tool_selected yarn
-    selection="$(sed -n '/Navigate.*Numbers toggle/,$p' "$CHECK_TMP/filtered-tools-output")"
-    [[ "$selection" == *'1) [ ]'*'GitHub CLI'*'2) [ ]'*'Yarn'*'3) [ ]'*'Bun'* ]]
-    [[ "$selection" != *'Starship'* && "$selection" != *'Node LTS'* ]]
-    awk '
-        /^  [0-9]+\) \[/ && match($0, /Installed:|Not installed/) {
-            if (count && position != RSTART) failed=1
-            position=RSTART; count++
-        }
-        END {exit (failed || count == 0)}
-    ' "$CHECK_TMP/filtered-tools-output"
-    plan_tools <<< $'all\n' > "$CHECK_TMP/filtered-tools-output"
-    tool_selected yarn && tool_selected node && tool_selected corepack
-    ! tool_requested node && ! tool_requested corepack
-    probe_tool_status() { TOOL_VERSION=1.0.0 TOOL_STATE=current TOOL_CACHED=false; }
-    plan_tools </dev/null > "$CHECK_TMP/all-current-output"
-    rg -q 'All optional tools are up to date' "$CHECK_TMP/all-current-output"
-    ! rg -q 'Navigate.*Numbers toggle' "$CHECK_TMP/all-current-output"
 )
 
 # Configuration values and symlink arrows align without widening Yes/No choices.
@@ -296,6 +190,10 @@ if check_platform unknown '' unsupported 2>/dev/null; then
 fi
 
 # Exercise the actual package command paths without running package managers.
+command() {
+    if [[ "$*" == '-v gh' ]]; then return 1; fi
+    builtin command "$@"
+}
 check_package_probe="$(declare -f package_installed)"
 package_installed() { return 1; }
 sudo() { printf '%s\n' "$*" >> "$CHECK_TMP/commands"; }
@@ -338,6 +236,7 @@ eval "$check_package_probe"
 # Check GitHub CLI's standalone routes and repeatable signed APT configuration.
 (
     load_setup_fixture
+    package_installed() { return 1; }
     brew() { printf 'brew %s\n' "$*" >> "$CHECK_TMP/commands"; }
     dpkg() { [[ "$*" == --print-architecture ]]; echo arm64; }
     curl() {
@@ -414,7 +313,7 @@ FIXTURE
     done
     TOOL_SELECTION_SET=true
     TOOL_IDS=(node corepack yarn pnpm)
-    TOOL_STATES=(current missing missing missing)
+    TOOL_STATES=(installed missing missing missing)
     TOOL_CHOICES=(true true true false)
     fixture_default=v24.0.0
     : > "$CHECK_TMP/node-commands"
@@ -562,8 +461,8 @@ y
 Updated User
 new@example.invalid
 
-none
-
+n
+n
 UPDATE
     [[ "$(git config --global user.name)" == 'Updated User' ]]
     [[ "$(git config --global core.editor)" == vi ]]
@@ -601,8 +500,8 @@ y
 Planned User
 planned@example.invalid
 
-none
-
+n
+n
 n
 1
 n
@@ -616,8 +515,8 @@ y
 Planned User
 planned@example.invalid
 
-none
-
+n
+n
 n
 1
 y
@@ -626,7 +525,7 @@ DRY_RUN
     [[ ! -e "$CHECK_TMP/wizard-applied" ]]
     rg -q 'Dry run complete' "$CHECK_TMP/dry-run-output"
     ! rg -q '^Applying changes' "$CHECK_TMP/dry-run-output"
-    rg -q 'Step 4 of 4' "$CHECK_TMP/dry-run-output"
+    rg -q 'Step 3 of 3' "$CHECK_TMP/dry-run-output"
     ! rg -q 'Step 7 of 7|Existing Git configuration found' "$CHECK_TMP/dry-run-output"
     rg -q 'Step 2 of 2' "$CHECK_TMP/dry-run-output"
     shell_flow="$(cat "$CHECK_TMP/dry-run-output")"
@@ -640,8 +539,8 @@ y
 Planned User
 planned@example.invalid
 
-none
-
+n
+n
 n
 1
 END_INPUT
@@ -653,8 +552,8 @@ y
 Planned User
 planned@example.invalid
 
-none
-
+n
+n
 n
 1
 y
@@ -666,7 +565,7 @@ APPLY
     rg -q 'Troubleshooting.*update your system and retry setup' "$CHECK_TMP/wizard-output"
     awk '
         /^Review & confirm$/ { review=1 }
-        review && /^  (Platform|Repository|Required|Personal profile) +/ {
+        review && /^  (Platform|Repository|Reuse prerequisites|Install prerequisites|Personal profile) +/ {
             match($0, /^  [[:alnum:] ]+  +/)
             if (column && column != RLENGTH) exit 1
             column=RLENGTH; rows++
@@ -718,7 +617,7 @@ APPLY
     ln -s "$DOTFILES_DIR/.zshenv" "$HOME/.zshenv"
     mkdir "$HOME/.zshenv.backup.fixture"
     printf 'old environment\n' > "$HOME/.zshenv.backup.fixture/original"
-    main -c uninstall <<< $'3\n\ny' > "$CHECK_TMP/uninstall-output"
+    main -c uninstall <<< $'2\n\ny' > "$CHECK_TMP/uninstall-output"
     [[ ! -L "$HOME/.zshenv" && -f "$HOME/.zshenv.backup.fixture/original" ]]
 )
 
@@ -727,8 +626,8 @@ APPLY
     export HOME="$CHECK_TMP/fresh-progress-home" ZDOTDIR="$CHECK_TMP/fresh-progress-home"
     export XDG_CONFIG_HOME="$HOME/.config" GIT_CONFIG_GLOBAL="$HOME/.gitconfig"
     mkdir -p "$HOME"
-    main --dry-run -c configure_git <<< $'y\nNew User\nnew@example.invalid\n\nnone\n\ny' > "$CHECK_TMP/progress-output"
-    rg -q 'Step 4 of 4' "$CHECK_TMP/progress-output"
+    main --dry-run -c configure_git <<< $'y\nNew User\nnew@example.invalid\n\nn\nn\ny' > "$CHECK_TMP/progress-output"
+    rg -q 'Step 3 of 3' "$CHECK_TMP/progress-output"
     ! rg -q 'Existing Git configuration found' "$CHECK_TMP/progress-output"
     main --dry-run -c symlink_dotfiles <<< $'n\ny' > "$CHECK_TMP/progress-output"
     rg -q 'No choices needed' "$CHECK_TMP/progress-output"
@@ -947,65 +846,6 @@ OWNERSHIP_NVM
     if ui_multiselect < /dev/null > "$local_test_output"; then exit 1; fi
 )
 
-# Rebase defaults to true; selecting no explicitly disables existing rebase.
-(
-    export GIT_CONFIG_GLOBAL="$CHECK_TMP/pull.gitconfig"
-    git config --global pull.rebase true
-    plan_git_configuration <<< $'y\nExample User\nuser@example.com\n\nnone\n\n' > "$CHECK_TMP/pull-summary"
-    show_git_choices >> "$CHECK_TMP/pull-summary"
-    rg -q 'rebase + = false' "$CHECK_TMP/pull-summary"
-    ! rg -q 'Rebase on pull.*n' "$CHECK_TMP/pull-summary"
-    SETUP_PLANNED=true
-    configure_git
-    [[ "$(git config --global pull.rebase)" == false ]]
-    plan_git_configuration <<< $'y\nExample User\nuser@example.com\n\n2 3 4\n\n' > "$CHECK_TMP/pull-summary"
-    [[ "$GIT_PLAN_REBASE" == true ]]
-    configure_git
-    [[ "$(git config --global pull.rebase)" == true ]]
-)
-
-# Git options are reviewed before mutation; default-yes answers, editor wait,
-# GPG detection and existing signing formats use the real Git config writer.
-(
-    export HOME="$CHECK_TMP/git-options-home" ZDOTDIR="$CHECK_TMP/git-options-home"
-    export GIT_CONFIG_GLOBAL="$HOME/.gitconfig" XDG_CONFIG_HOME="$HOME/.config"
-    mkdir -p "$HOME"
-    detect_platform() { PLATFORM=arch; }
-    type() {
-        if [[ "$*" == '-P gpg' ]]; then printf '%s\n' "$CHECK_TMP/bin/gpg";
-        else builtin type "$@"; fi
-    }
-    git config --global core.editor vi
-    cp "$GIT_CONFIG_GLOBAL" "$CHECK_TMP/git-options-original"
-    choices=$'y\nSigning User\nsigning@example.invalid\nzed\n\n\n1\n\n\ny'
-    main --dry-run -c configure_git <<< "$choices" > "$CHECK_TMP/git-options-output"
-    cmp "$GIT_CONFIG_GLOBAL" "$CHECK_TMP/git-options-original"
-    rg -q 'Step 4 of 4' "$CHECK_TMP/git-options-output"
-    [[ "$GIT_PLAN_EDITOR" == 'zed --wait' && "$GIT_PLAN_SIGN" == true &&
-       "$GIT_PLAN_PRUNE_TAGS" == true && "$GIT_PLAN_RERERE" == true ]]
-    main -c configure_git <<< "$choices" > "$CHECK_TMP/git-options-output"
-    [[ "$(git config --global core.editor)" == 'zed --wait' ]]
-    [[ "$(git config --global commit.gpgsign)" == true ]]
-    [[ "$(git config --global fetch.pruneTags)" == true ]]
-    [[ "$(git config --global rerere.enabled)" == true ]]
-    [[ "$(git config --global gpg.program)" == "$CHECK_TMP/bin/gpg" ]]
-    ! git config --global --get pull.tags
-    ! git config --global --get fetch.prune
-    git config --global gpg.program /existing/gpg
-    plan_git_configuration <<< $'y\nSigning User\nsigning@example.invalid\n\n\n' > "$CHECK_TMP/git-options-output"
-    [[ -z "$GIT_PLAN_EDITOR" && -z "$GIT_PLAN_GPG_PROGRAM" ]]
-    git config --global --unset gpg.program
-    git config --global gpg.format ssh
-    plan_git_configuration <<< $'y\nSigning User\nsigning@example.invalid\n\n\n' > "$CHECK_TMP/git-options-output"
-    [[ -z "$GIT_PLAN_GPG_PROGRAM" ]]
-    git config --global --unset gpg.format
-    type() { return 1; }
-    plan_git_configuration <<< $'y\nSigning User\nsigning@example.invalid\nn\n\ninvalid\n\n\n' > "$CHECK_TMP/git-options-output"
-    rg -q 'Enter listed numbers' "$CHECK_TMP/git-options-output"
-    rg -q 'signing program is missing' "$CHECK_TMP/git-options-output"
-    [[ -z "$GIT_PLAN_GPG_PROGRAM" && "$GIT_PLAN_SIGN" == true ]]
-)
-
 # Zed configuration is optional, follows --wait, and uses the same confirmation
 # and backup/restore behavior as shell links without replacing other themes.
 (
@@ -1017,12 +857,12 @@ OWNERSHIP_NVM
     printf 'old Houston\n' > "$XDG_CONFIG_HOME/zed/themes/houston.json"
     printf 'other theme\n' > "$XDG_CONFIG_HOME/zed/themes/other.json"
     detect_platform() { PLATFORM=arch; }
-    choices=$'y\nZed User\nzed@example.invalid\n/usr/bin/zed\n\n\n2 3 4\n\ny'
+    choices=$'y\nZed User\nzed@example.invalid\n/usr/bin/zed\n\n\n\nn\ny'
     cp -a "$HOME" "$CHECK_TMP/zed-original"
     main --dry-run -c configure_git <<< "$choices" > "$CHECK_TMP/zed-output"
     diff -r "$CHECK_TMP/zed-original" "$HOME"
     [[ "$ZED_PLAN_ENABLED" == true && "$GIT_PLAN_EDITOR" == '/usr/bin/zed --wait' ]]
-    rg -q 'Step 4 of 4' "$CHECK_TMP/zed-output"
+    rg -q 'Step 3 of 3' "$CHECK_TMP/zed-output"
     main -c configure_git <<< "${choices%y}n" > "$CHECK_TMP/zed-output"
     diff -r "$CHECK_TMP/zed-original" "$HOME"
     main -c configure_git <<< "$choices" > "$CHECK_TMP/zed-output"
@@ -1033,13 +873,13 @@ OWNERSHIP_NVM
     backups=("$XDG_CONFIG_HOME/zed"/settings.json.backup.*/original)
     [[ ${#backups[@]} == 1 && "$(cat "${backups[0]}")" == 'old settings' ]]
     # Restore both Zed backups, keep Git settings, keep packages, then confirm.
-    main -c uninstall <<< $'1 3\n\ny' > "$CHECK_TMP/zed-output"
+    main -c uninstall <<< $'1 2\n\ny' > "$CHECK_TMP/zed-output"
     [[ "$(cat "$XDG_CONFIG_HOME/zed/settings.json")" == 'old settings' ]]
     [[ "$(cat "$XDG_CONFIG_HOME/zed/themes/houston.json")" == 'old Houston' ]]
-    main -c configure_git <<< $'y\nZed User\nzed@example.invalid\nzed\nn\nn\nnone\n\ny' > "$CHECK_TMP/zed-output"
+    main -c configure_git <<< $'y\nZed User\nzed@example.invalid\nzed\nn\nn\nn\nn\ny' > "$CHECK_TMP/zed-output"
     [[ "$ZED_PLAN_ENABLED" == false && "$GIT_PLAN_EDITOR" == zed ]]
     [[ "$(cat "$XDG_CONFIG_HOME/zed/settings.json")" == 'old settings' ]]
-    main --dry-run -c configure_git <<< $'y\nOther User\nother@example.invalid\nvim\nnone\n\ny' > "$CHECK_TMP/zed-output"
+    main --dry-run -c configure_git <<< $'y\nOther User\nother@example.invalid\nvim\nn\nn\ny' > "$CHECK_TMP/zed-output"
     ! rg -q 'Link the repo Zed settings' "$CHECK_TMP/zed-output"
 )
 
@@ -1174,6 +1014,7 @@ OWNERSHIP_NVM
 # Multi-select accepts multiple toggles atomically, keeps prerequisites, and
 # routes only selected optional packages on each supported platform.
 (
+    package_installed() { return 1; }
     run_with_sudo() { printf '%s\n' "$*" >> "$CHECK_TMP/selected-packages"; }
     brew() { printf 'brew %s\n' "$*" >> "$CHECK_TMP/selected-packages"; }
     install_xcode_command_line_tools() { :; }
@@ -1236,81 +1077,13 @@ OWNERSHIP_NVM
     rg -q 'Skipped.*Node, Corepack, Yarn and pnpm' "$CHECK_TMP/minimal-output"
 )
 
-# Status checks use native cached metadata, handle failed checks honestly, and
-# never invoke Yarn/pnpm shims to discover a version.
-(
-    source "$CHECK_DIR/tools.sh"
-    sudo() { echo 'A status probe requested sudo' >&2; exit 1; }
-    PLATFORM=debian
-    dpkg-query() { printf 'installed 1.0.0'; }
-    apt-cache() { printf 'Candidate: 2.0.0\n'; }
-    dpkg() { [[ "$*" == '--compare-versions 2.0.0 gt 1.0.0' ]]; }
-    probe_tool_status gh
-    [[ "$TOOL_STATE" == update && "$TOOL_VERSION" == 1.0.0 && "$TOOL_CACHED" == true ]]
-    apt-cache() { return 1; }
-    probe_tool_status gh
-    [[ "$TOOL_STATE" == unknown ]]
-    PLATFORM=arch
-    pacman() {
-        if [[ "$1" == -Q ]]; then printf 'github-cli 2.0.0\n';
-        else printf 'Version : 2.0.0\n'; fi
-    }
-    vercmp() { printf '0\n'; }
-    probe_tool_status gh
-    [[ "$TOOL_STATE" == current ]]
-    PLATFORM=fedora
-    rpm() { printf '1.0.0-1'; }
-    dnf() { return 1; }
-    probe_tool_status gh
-    [[ "$TOOL_STATE" == unknown ]]
-    PLATFORM=macos
-    brew() {
-        if [[ "$1" == list ]]; then printf 'gh 1.0.0\n'; else printf 'gh\n'; fi
-    }
-    probe_tool_status gh
-    [[ "$TOOL_STATE" == update && "$TOOL_CACHED" == true ]]
-    # No native probe for the Node managers; registry responses are mocked.
-    corepack() { printf '0.31.0\n'; }
-    curl() { printf '{"version":"0.32.0"}\n'; }
-    type() { [[ "$1" == -P ]] && printf '%s\n' "$CHECK_TMP/bin/$2"; }
-    probe_tool_status corepack
-    [[ "$TOOL_STATE" == update ]]
-    curl() { return 1; }
-    probe_tool_status corepack
-    [[ "$TOOL_STATE" == unknown ]]
-    yarn() { echo 'A status probe invoked a download-capable Yarn shim' >&2; exit 1; }
-    pnpm() { echo 'A status probe invoked a download-capable pnpm shim' >&2; exit 1; }
-    mkdir -p "$XDG_CACHE_HOME/node/corepack" "$CHECK_TMP/bin"
-    ln -s ../corepack/yarn.js "$CHECK_TMP/bin/yarn"
-    ln -s ../corepack/pnpm.js "$CHECK_TMP/bin/pnpm"
-    printf '{"yarn":"4.0.0+sha224.test","pnpm":"9.0.0"}\n' > "$XDG_CACHE_HOME/node/corepack/lastKnownGood.json"
-    curl() { printf '{"version":"10.0.0"}\n'; }
-    probe_tool_status yarn
-    [[ "$TOOL_STATE" == update && "$TOOL_VERSION" == 4.0.0 ]]
-    probe_tool_status pnpm
-    [[ "$TOOL_STATE" == update && "$TOOL_VERSION" == 9.0.0 ]]
-    export NVM_DIR="$CHECK_TMP/hidden-nvm"
-    mkdir -p "$NVM_DIR/versions/node/v24.0.0/bin"
-    : > "$NVM_DIR/nvm.sh"
-    printf '# fixture\n' > "$NVM_DIR/nvm.sh"
-    printf '#!/bin/sh\n' > "$NVM_DIR/versions/node/v24.0.0/bin/node"
-    chmod +x "$NVM_DIR/versions/node/v24.0.0/bin/node"
-    cp "$NVM_DIR/versions/node/v24.0.0/bin/node" "$NVM_DIR/versions/node/v24.0.0/bin/corepack"
-    type() { return 1; }
-    probe_tool_status node
-    [[ "$TOOL_STATE" == unknown ]]
-    probe_tool_status corepack
-    [[ "$TOOL_STATE" == unknown ]]
-
-)
-
 # Only missing tools are preselected. Dependencies are added and deselecting a
 # prerequisite clears its dependents, with independent plugin choices.
 (
     PLATFORM=arch
     probe_tool_status() {
         TOOL_VERSION=1.0.0 TOOL_CACHED=false
-        case "$1" in yarn) TOOL_STATE=missing ;; gh) TOOL_STATE=update ;; pnpm) TOOL_STATE=unknown ;; *) TOOL_STATE=current ;; esac
+        case "$1" in yarn) TOOL_STATE=missing ;; gh) TOOL_STATE=installed ;; pnpm) TOOL_STATE=installed ;; *) TOOL_STATE=installed ;; esac
     }
     plan_tools <<< '' > "$CHECK_TMP/dependency-output"
     tool_selected yarn && tool_selected corepack && tool_selected node
@@ -1329,6 +1102,7 @@ OWNERSHIP_NVM
 
 # A plugin selection reaches only its own native package, without cloning z.
 (
+    package_installed() { return 1; }
     source "$CHECK_DIR/linux.sh"
     TOOL_SELECTION_SET=true
     TOOL_IDS=(autosuggestions highlighting z)
@@ -1348,13 +1122,13 @@ OWNERSHIP_NVM
     PLATFORM=arch TOOL_SELECTION_SET=true
     TOOL_IDS=(gh starship eza font autosuggestions highlighting z go python node corepack yarn pnpm docker)
     TOOL_CHOICES=(false false false false false false false false false false false false false false)
-    TOOL_STATES=(current current current current current current current current current current current current current current)
+    TOOL_STATES=(installed installed installed installed installed installed installed installed installed installed installed installed installed installed)
     package_installed() { return 0; }
     run_with_sudo() { echo 'Unexpected prerequisite reinstall' >&2; exit 1; }
     install_dependencies
 )
 
-# Bun is independent, checks upstream versions, and stages installs without
+# Bun is independent, checks local availability, and stages installs without
 # touching profiles. Only newly owned, unchanged binaries remain removable.
 (
     source "$CHECK_DIR/linux.sh"
@@ -1363,17 +1137,10 @@ OWNERSHIP_NVM
     mkdir -p "$HOME/.bun/bin"
     printf '#!/bin/sh\nprintf "1.0.0\\n"\n' > "$HOME/.bun/bin/bun"
     chmod +x "$HOME/.bun/bin/bun"
-    native_tool_status() { return 1; }
     type() { return 1; }
-    curl() { printf '{"tag_name":"bun-v2.0.0"}\n'; }
+    curl() { echo 'Unexpected availability download' >&2; exit 1; }
     probe_tool_status bun
-    [[ "$TOOL_STATE" == update && "$TOOL_VERSION" == 1.0.0 && "$TOOL_CACHED" == false ]]
-    curl() { return 1; }
-    probe_tool_status bun
-    [[ "$TOOL_STATE" == unknown && "$TOOL_VERSION" == 1.0.0 ]]
-    curl() { printf '{"tag_name":"bun-v1.0.0"}\n'; }
-    probe_tool_status bun
-    [[ "$TOOL_STATE" == current ]]
+    [[ "$TOOL_STATE" == installed ]]
     unset -f type
     TOOL_SELECTION_SET=true
     TOOL_IDS=(node corepack yarn pnpm bun)
@@ -1431,17 +1198,13 @@ BUN_INSTALL_FIXTURE
     run_with_sudo() { printf '%s\n' "$*" >> "$CHECK_TMP/bun-routing"; }
     install_bun_binary() { echo staged-bun >> "$CHECK_TMP/bun-routing"; }
     for PLATFORM in macos arch fedora debian; do install_bun; done
-    rg -q '^brew upgrade bun$' "$CHECK_TMP/bun-routing"
-    rg -q '^pacman -S --needed bun$' "$CHECK_TMP/bun-routing"
-    rg -q '^dnf install bun$' "$CHECK_TMP/bun-routing"
-    rg -q '^apt-get install bun$' "$CHECK_TMP/bun-routing"
-    ! rg -q '^staged-bun$' "$CHECK_TMP/bun-routing"
+    [[ ! -e "$CHECK_TMP/bun-routing" ]]
     package_installed() { return 1; }
     PLATFORM=macos
     install_bun
     rg -q '^brew install oven-sh/bun/bun$' "$CHECK_TMP/bun-routing"
     command() {
-        if [[ "$*" == '-v unzip' ]]; then return 1; fi
+        if [[ "$*" == '-v unzip' || "$*" == '-v bun' ]]; then return 1; fi
         builtin command "$@"
     }
     for PLATFORM in arch fedora debian; do install_bun; done

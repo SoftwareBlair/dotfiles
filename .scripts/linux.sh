@@ -75,16 +75,10 @@ install_dependencies() {
 
 install_bun() {
     if [[ "$PLATFORM" == macos ]]; then
-        if package_installed bun; then brew upgrade bun
-        else brew install oven-sh/bun/bun; fi
+        if ! package_installed bun; then brew install oven-sh/bun/bun; fi
         return
     fi
-    # Package-managed installations stay with their original manager.
-    if package_installed bun; then
-        if [[ "$PLATFORM" == debian ]]; then run_with_sudo apt-get update; fi
-        install_native_packages "$(tool_package bun)"
-        return
-    fi
+    if package_installed bun || command -v bun >/dev/null || [[ -x "$HOME/.local/bin/bun" || -x "${BUN_INSTALL:-$HOME/.bun}/bin/bun" ]]; then return 0; fi
     if ! command -v unzip >/dev/null; then
         if [[ "$PLATFORM" == debian ]]; then run_with_sudo apt-get update; fi
         tool_package_map bun
@@ -110,6 +104,7 @@ install_bun_binary() (
 )
 
 install_github_cli() {
+    if package_installed "$(tool_package gh)" || command -v gh >/dev/null; then return 0; fi
     if [[ "$PLATFORM" == debian ]]; then
         run_with_sudo apt-get update
         tool_package_map download
@@ -135,7 +130,7 @@ configure_github_cli_apt_repository() (
 )
 
 install_linux_eza() {
-    if [[ "${TOOL_SELECTION_SET:-false}" != true ]]; then command -v eza >/dev/null 2>&1 && return; fi
+    command -v eza >/dev/null 2>&1 && return 0
     if [[ "$PLATFORM" == debian ]]; then
         run_with_sudo apt-get update
         if ! apt-cache policy eza | grep -E 'Candidate: [^ (]' >/dev/null; then
@@ -205,14 +200,8 @@ install_linux_hack_nerd_font() (
 )
 
 install_linux_starship() {
-    if [[ "${TOOL_SELECTION_SET:-false}" != true ]]; then
-        [[ -e "$HOME/.local/bin/starship" || -L "$HOME/.local/bin/starship" ]] && return
-        command -v starship >/dev/null 2>&1 && return
-    elif package_installed starship; then
-        if [[ "$PLATFORM" == debian ]]; then run_with_sudo apt-get update; fi
-        install_native_packages "$(tool_package starship)"
-        return
-    fi
+    [[ -e "$HOME/.local/bin/starship" || -L "$HOME/.local/bin/starship" ]] && return 0
+    command -v starship >/dev/null 2>&1 && return 0
     local target="$HOME/.local/bin/starship" owned=false
     if [[ ! -e "$target" && ! -L "$target" ]] || configuration_owned "$target" ''; then owned=true; fi
     local installer

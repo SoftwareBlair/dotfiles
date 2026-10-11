@@ -188,11 +188,54 @@ uninstall_tool_label() {
     esac
 }
 
+# Use the same tool names in the selector and the final removal review.
+uninstall_selection_label() {
+    local label
+    case "$1:$2" in
+        node:*|corepack:*|nvm_files:*|owned_file:*/alias/default) label='Node tooling' ;;
+        *) label="$(uninstall_tool_label "$1" "$2")" ;;
+    esac
+    case "$label" in 'Support package:'*) label='Installation support files/packages' ;; esac
+    printf '%s' "$label"
+}
+
+show_package_removal_choices() {
+    local index group label removal_label
+    local groups=()
+    if (( ${#UNINSTALL_VALUES[@]} == 0 )); then
+        ui_value 'Keep unchanged' 'Installed packages and runtimes' "$UI_MUTED"
+        return
+    fi
+    for ((index=0; index<${#UNINSTALL_VALUES[@]}; index++)); do
+        label="$(uninstall_selection_label "${UNINSTALL_KINDS[$index]}" "${UNINSTALL_VALUES[$index]}")"
+        local found=false
+        for group in ${groups[@]+"${groups[@]}"}; do [[ "$group" != "$label" ]] || found=true; done
+        [[ "$found" == true ]] || groups+=("$label")
+    done
+    for group in "${groups[@]}"; do
+        ui_section "$group"
+        for ((index=0; index<${#UNINSTALL_VALUES[@]}; index++)); do
+            label="$(uninstall_selection_label "${UNINSTALL_KINDS[$index]}" "${UNINSTALL_VALUES[$index]}")"
+            [[ "$label" == "$group" ]] || continue
+            if [[ "${UNINSTALL_PACKAGE_ACTIONS[$index]}" == keep ]]; then
+                ui_value 'Keep unchanged' "${UNINSTALL_VALUES[$index]}" "$UI_MUTED"
+                continue
+            fi
+            removal_label='Remove file'
+            case "${UNINSTALL_KINDS[$index]}" in
+                "$PLATFORM") removal_label='Uninstall package' ;;
+                node) removal_label='Remove Node runtime' ;;
+                corepack) removal_label='Remove Corepack' ;;
+                nvm_files) removal_label='Remove NVM support' ;;
+                tree|directory) removal_label='Remove directory' ;;
+            esac
+            ui_value "$removal_label" "${UNINSTALL_VALUES[$index]}"
+        done
+    done
+}
+
 plan_package_removal() {
     local UI_LABEL_WIDTH=0
-    local previous_values=(${UNINSTALL_VALUES[@]+"${UNINSTALL_VALUES[@]}"})
-    local previous_kinds=(${UNINSTALL_KINDS[@]+"${UNINSTALL_KINDS[@]}"})
-    local previous_actions=(${UNINSTALL_PACKAGE_ACTIONS[@]+"${UNINSTALL_PACKAGE_ACTIONS[@]}"})
     ui_columns 'Changed installation'
     setup_state_file
     UNINSTALL_PACKAGES=false
@@ -202,7 +245,7 @@ plan_package_removal() {
     UNINSTALL_TREE_SNAPSHOTS=()
     local choice kind value action index other version retained existing configuration_file current_inventory changed_count=0
     local changed=()
-    ui_section 'Packages and runtimes' 1
+    ui_section 'Packages and runtimes'
     ui_value 'Scope' 'Only recorded setup installations can be removed.'
     ui_value 'Read only' 'Your choices build the plan. Removal waits for final confirmation.' "$UI_SUCCESS"
     if [[ ! -f "$SETUP_STATE_FILE" ]]; then
@@ -216,7 +259,7 @@ plan_package_removal() {
             record="${XDG_STATE_HOME:-$HOME/.local/state}/dotfiles/${identity%% *}/installed.tsv"
             [[ -f "$record" ]] || continue
             ui_value 'Setup checkout' "$source_checkout"
-            ui_ask 'Use the installation record from this linked checkout?' '[y/N] default: keep its tools' \
+            ui_ask 'List tools installed by setup in this checkout?' '[y/N] default: keep its tools' \
                 'List its recorded tools for individual uninstall selection.' \
                 'Keep its tools; continue without using this record.'
             ui_read_boolean choice false || return 1
@@ -252,33 +295,36 @@ plan_package_removal() {
     for ((index=0; index<${#UNINSTALL_VALUES[@]}; index++)); do
         changed+=(false) UNINSTALL_TREE_SNAPSHOTS+=("")
     done
-    local UI_SELECT_LABELS=() UI_SELECT_DETAILS=() UI_SELECT_CHOICES=() label
+    # Present tools once; their recorded packages and support files follow the choice.
+    local UI_SELECT_LABELS=() UI_SELECT_DETAILS=() UI_SELECT_CHOICES=() label group found
+    local record_groups=() group_choices=()
     for ((index=0; index<${#UNINSTALL_VALUES[@]}; index++)); do
         kind="${UNINSTALL_KINDS[$index]}" value="${UNINSTALL_VALUES[$index]}"
-        label="$(uninstall_tool_label "$kind" "$value")"
-        UI_SELECT_LABELS+=("$label")
-        UI_SELECT_DETAILS+=("$value")
-        choice=false
-        if [[ "${REVIEW_EDITING:-false}" == true ]]; then
-            for ((other=0; other<${#previous_values[@]}; other++)); do
-                if [[ "${previous_values[$other]}" == "$value" && "${previous_kinds[$other]}" == "$kind" && "${previous_actions[$other]}" == remove ]]; then choice=true; fi
-            done
+        label="$(uninstall_selection_label "$kind" "$value")"
+        found=false
+        for ((group=0; group<${#UI_SELECT_LABELS[@]}; group++)); do
+            if [[ "${UI_SELECT_LABELS[$group]}" == "$label" ]]; then found=true; break; fi
+        done
+        if [[ "$found" == false ]]; then
+            UI_SELECT_LABELS+=("$label") UI_SELECT_DETAILS+=('') UI_SELECT_CHOICES+=(false)
         fi
-        UI_SELECT_CHOICES+=("$choice")
+        record_groups+=("$group")
     done
-    ui_step 1 1 'Select installations to uninstall'
-    UI_TOTAL=0
-    ui_item 'Selected' 'Uninstall selected recorded installations after final confirmation.'
-    ui_item 'Unselected' 'Keep these installations. Nothing starts selected.'
-    ui_item 'Dependencies' 'Support files required by retained Node versions are kept.'
+    ui_item 'Selection' 'Nothing starts selected. Existing or changed installations are kept.'
+    ui_item 'Dependencies' 'Support files needed by retained Node versions are kept.'
     ui_multiselect || return 1
+    group_choices=("${UI_SELECT_CHOICES[@]}")
+    UI_SELECT_CHOICES=()
+    for ((index=0; index<${#UNINSTALL_VALUES[@]}; index++)); do
+        UI_SELECT_CHOICES+=("${group_choices[${record_groups[$index]}]}")
+    done
     changed_count=0
-    local selected_count=0 inspected=0
+    local selected_count=0
     for choice in ${UI_SELECT_CHOICES[@]+"${UI_SELECT_CHOICES[@]}"}; do
         if [[ "$choice" == true ]]; then selected_count=$((selected_count+1)); fi
     done
     if (( selected_count > 0 )); then
-        ui_scan_section 'Inspecting selected installations' "$selected_count"
+        ui_section 'Inspecting selected installations' "$selected_count"
         ui_value 'Read only' 'Checking for changes before building the removal plan.' "$UI_SUCCESS"
     fi
     for ((index=0; index<${#UNINSTALL_VALUES[@]}; index++)); do
@@ -294,8 +340,7 @@ plan_package_removal() {
                     changed_count=$((changed_count+1))
                 fi ;;
         esac
-        inspected=$((inspected+1))
-        ui_scan_progress "$inspected" "$selected_count"
+
     done
     if (( changed_count > 0 )); then ui_section 'Changed installations' "$changed_count"; fi
     for ((index=0; index<${#UNINSTALL_VALUES[@]}; index++)); do

@@ -153,7 +153,7 @@ uninstall_target_unchanged() {
     if [[ "${UNINSTALL_ACTIONS[$index]}" == restore && -n "${UNINSTALL_TARGET_SIGNATURES[$index]:-}" ]]; then
         [[ ! -d "$target" || -L "$target" ]] &&
             [[ "$(uninstall_target_signature "$target")" == "${UNINSTALL_TARGET_SIGNATURES[$index]}" ]]
-    elif [[ "${UNINSTALL_ACTIONS[$index]}" == remove && "${UNINSTALL_REMOVE_SELECTED[$index]:-false}" == true ]]; then
+    elif [[ "${UNINSTALL_ACTIONS[$index]}" == remove ]]; then
         { [[ -L "$target" ]] || configuration_owned "$target" "${UNINSTALL_SOURCES[$index]}" "${UNINSTALL_CONFIG_KINDS[$index]:-owned_file}"; } &&
             [[ "$(uninstall_target_signature "$target")" == "${UNINSTALL_TARGET_SIGNATURES[$index]}" ]]
     elif [[ -e "$target" || -L "$target" ]]; then
@@ -171,40 +171,8 @@ uninstall_configuration_label() {
     esac
 }
 
-# Restoration and removal are alternatives for the same configuration target.
-uninstall_selection_toggle() {
-    local option="$1" other
-    ui_config_selection_toggle "$option"
-    if [[ "${UI_SELECT_CHOICES[$option]}" == true ]]; then
-        for ((other=0; other<${#uninstall_selection_targets[@]}; other++)); do
-            if [[ "$other" != "$option" && "${uninstall_selection_targets[$other]}" == "${uninstall_selection_targets[$option]}" ]]; then
-                UI_SELECT_CHOICES[$other]=false
-            fi
-        done
-    fi
-}
-
-uninstall_selection_all() {
-    local option index
-    for ((option=0; option<${#uninstall_selection_targets[@]}; option++)); do
-        UI_SELECT_CHOICES[$option]=false
-        [[ "$1" != none ]] || continue
-        if [[ "$1" == restore || "$1" == remove ]]; then
-            if [[ "${uninstall_selection_actions[$option]}" == "$1" ]]; then UI_SELECT_CHOICES[$option]=true; fi
-            continue
-        fi
-        index="${uninstall_selection_targets[$option]}"
-        if [[ "${uninstall_selection_actions[$option]}" == restore || "${uninstall_has_backup[$index]}" == false ]]; then
-            UI_SELECT_CHOICES[$option]=true
-        fi
-    done
-}
-
 plan_uninstall() {
     local UI_LABEL_WIDTH=0 UI_LINK_NAME_WIDTH=0
-    local previous_targets=(${UNINSTALL_TARGETS[@]+"${UNINSTALL_TARGETS[@]}"})
-    local previous_actions=(${UNINSTALL_ACTIONS[@]+"${UNINSTALL_ACTIONS[@]}"})
-    local previous_backups=(${UNINSTALL_BACKUPS[@]+"${UNINSTALL_BACKUPS[@]}"})
     ui_columns 'Keep unchanged'  'Planned action'
     setup_state_file
     UNINSTALL_CONFIG_STATE_FILE="$SETUP_STATE_FILE"
@@ -248,226 +216,87 @@ plan_uninstall() {
         UNINSTALL_TARGETS+=("$value") UNINSTALL_SOURCES+=("")
         UNINSTALL_CONFIG_KINDS+=("${candidate_kinds[$candidate_index]}")
     done
-    UNINSTALL_ACTIONS=()
-    UNINSTALL_BACKUPS=()
-    UNINSTALL_CONFIG_VISIBLE=()
-    ui_symlink_columns ${UNINSTALL_TARGETS[@]+"${UNINSTALL_TARGETS[@]}"}
-    local index target backup timestamp choice slot previous swap selected backup_date label visible owned review_count=0
-    local backups=() backup_times=() backup_labels=()
-    local UI_SELECT_LABELS=() UI_SELECT_DETAILS=() UI_SELECT_CHOICES=()
-    local restore_indices=() restore_choices=() remove_choices=() backup_count
-    local uninstall_selection_targets=() uninstall_selection_actions=() uninstall_has_backup=()
-    UNINSTALL_REMOVE_SELECTED=()
-    ui_scan_section 'Configuration and backups' "${#UNINSTALL_TARGETS[@]}"
+    UNINSTALL_ACTIONS=() UNINSTALL_BACKUPS=() UNINSTALL_CONFIG_VISIBLE=()
+    local index target backup label visible action option selected slot previous swap timestamp choice
+    local UI_SELECT_LABELS=() UI_SELECT_DETAILS=() UI_SELECT_CHOICES=() selected_targets=() planned_actions=()
+    local backups=() backup_times=()
+    ui_section 'Configuration and backups'
     ui_value 'Read only' 'Nothing is restored, removed or changed during these checks.' "$UI_SUCCESS"
-    ui_item 'Scope' 'Choose backups to restore, then review configuration removals. Changes wait for confirmation.'
-    ui_item 'Recovery' 'Restoration keeps historical backups and saves the current file or link before replacing it.'
-    ui_scan_blank
+    ui_item 'Selected' 'Restore a backup when available; otherwise remove the managed file or link. Source files are kept.'
+    ui_item 'Unselected' 'Keep the current configuration. Nothing starts selected.'
+    ui_item 'Recovery' 'Restoration keeps the backup and saves the current file or link before replacing it.'
     for ((index=0; index<${#UNINSTALL_TARGETS[@]}; index++)); do
-        target="${UNINSTALL_TARGETS[$index]}" visible=false backup_count=0
-        restore_choices+=(false) remove_choices+=(false)
-        uninstall_has_backup+=(false)
-        # Operate on a linked directory itself, never on files reached through it.
+        target="${UNINSTALL_TARGETS[$index]}" visible=false action=keep
+        UNINSTALL_ACTIONS+=(keep) UNINSTALL_BACKUPS+=("")
         if [[ ( -L "$zed_directory" && "$target" == "$zed_directory/"* ) ||
-            ( -L "$zed_directory/themes" && "$target" == "$zed_directory/themes/"* ) ]]; then
-            UNINSTALL_CONFIG_VISIBLE+=(false)
-            ui_scan_progress "$((index+1))" "${#UNINSTALL_TARGETS[@]}"
-            continue
+              ( -L "$zed_directory/themes" && "$target" == "$zed_directory/themes/"* ) ]]; then
+            UNINSTALL_CONFIG_VISIBLE+=(false); continue
         fi
-        label="$(uninstall_configuration_label "$target")"
-        if [[ -e "$target" || -L "$target" ]]; then visible=true; fi
-        for backup in "$target".backup.*/original; do
-            if [[ -e "$backup" || -L "$backup" ]]; then visible=true; backup_count=$((backup_count+1)); fi
-        done
-        UNINSTALL_CONFIG_VISIBLE+=("$visible")
-        if (( backup_count > 0 )) && [[ ! -d "$target" || -L "$target" ]]; then
-            restore_indices+=("$index")
-            uninstall_has_backup[$index]=true
-            uninstall_selection_targets+=("$index") uninstall_selection_actions+=(restore)
-            UI_SELECT_LABELS+=("Restore $label")
-            UI_SELECT_DETAILS+=("$backup_count backup(s); replace $target")
-            UI_SELECT_CHOICES+=(false)
-        fi
-        if [[ -L "$target" ]] || { [[ -f "$target" ]] && configuration_owned "$target" "${UNINSTALL_SOURCES[$index]}" "${UNINSTALL_CONFIG_KINDS[$index]}"; }; then
-            uninstall_selection_targets+=("$index") uninstall_selection_actions+=(remove)
-            if [[ -L "$target" ]]; then
-                UI_SELECT_LABELS+=("Remove link $label")
-                UI_SELECT_DETAILS+=("$target -> $(readlink "$target"); source file is kept")
-            else
-                UI_SELECT_LABELS+=("Remove file $label") UI_SELECT_DETAILS+=("$target")
-            fi
-            choice=false
-            UI_SELECT_CHOICES+=("$choice")
-        fi
-        if [[ "$visible" == true ]]; then review_count=$((review_count+1)); fi
-        ui_scan_progress "$((index+1))" "${#UNINSTALL_TARGETS[@]}"
-    done
-    if [[ "${REVIEW_EDITING:-false}" == true ]]; then
-        local prior
-        for ((slot=0; slot<${#uninstall_selection_targets[@]}; slot++)); do
-            index="${uninstall_selection_targets[$slot]}"
-            for ((prior=0; prior<${#previous_targets[@]}; prior++)); do
-                if [[ "${previous_targets[$prior]}" == "${UNINSTALL_TARGETS[$index]}" &&
-                      "${previous_actions[$prior]}" == "${uninstall_selection_actions[$slot]}" ]]; then
-                    UI_SELECT_CHOICES[$slot]=true
-                fi
-            done
-        done
-    fi
-    ui_step 1 1 'Select configuration actions'
-    ui_item 'Restore' 'Replace a file or link with a backup. Choose a backup next if several exist.'
-    ui_item 'Remove link' 'Remove the selected symlink; leave its source file and backups untouched.'
-    ui_item 'Keep' 'Deselect both actions to keep the current configuration.'
-    ui_item 'Selection' 'Restore and remove are alternatives. Selecting one deselects the other.'
-    ui_value 'Defaults' 'Nothing starts selected on first review. Unselected configuration is kept.' "$UI_PROGRESS"
-    if (( ${#uninstall_selection_targets[@]} > 0 )); then
-        local UI_SELECT_LABEL_WIDTH=0 UI_SELECT_ACTION_PRESETS=true
-        ui_item 'Shortcuts' 'r: restore available backups | l: remove links/files. Each shortcut replaces selections.'
-        for label in ${UI_SELECT_LABELS[@]+"${UI_SELECT_LABELS[@]}"}; do
-            if (( ${#label} > UI_SELECT_LABEL_WIDTH )); then UI_SELECT_LABEL_WIDTH="${#label}"; fi
-        done
-        ui_select_engine "${#UI_SELECT_LABELS[@]}" ui_config_selection_body ui_config_selection_selected \
-            uninstall_selection_toggle uninstall_selection_all Action false || return 1
-        for ((slot=0; slot<${#uninstall_selection_targets[@]}; slot++)); do
-            index="${uninstall_selection_targets[$slot]}"
-            if [[ "${uninstall_selection_actions[$slot]}" == restore ]]; then restore_choices[$index]="${UI_SELECT_CHOICES[$slot]}"
-            else remove_choices[$index]="${UI_SELECT_CHOICES[$slot]}"; fi
-        done
-    else
-        ui_value 'Configuration' 'No removable files, symlinks or restorable backups found.' "$UI_MUTED"
-    fi
-    UNINSTALL_REMOVE_SELECTED=("${remove_choices[@]}")
-    if (( review_count == 0 )); then ui_done 'No configuration files or backups to review.'; fi
-    for ((index=0; index<${#UNINSTALL_TARGETS[@]}; index++)); do
-        UI_LABEL_WIDTH=14
-        target="${UNINSTALL_TARGETS[$index]}"
-        if [[ "${restore_choices[$index]}" != true ]]; then
-            if [[ "${remove_choices[$index]}" == true ]]; then UNINSTALL_ACTIONS+=(remove); else UNINSTALL_ACTIONS+=(keep); fi
-            UNINSTALL_BACKUPS+=("")
-            continue
-        fi
-        if [[ "${UNINSTALL_CONFIG_VISIBLE[$index]}" == false ]]; then
-            UNINSTALL_ACTIONS+=(keep) UNINSTALL_BACKUPS+=("")
-            continue
-        fi
-        label="$(uninstall_configuration_label "$target")"
-        if [[ "${UNINSTALL_CONFIG_KINDS[$index]}" == nvm_alias ]]; then label='NVM default alias'; fi
-        ui_section "Review $label"
-        ui_value 'File' "$target"
-        if [[ -n "${UNINSTALL_SOURCES[$index]}" ]] && configuration_owned "$target" "${UNINSTALL_SOURCES[$index]}"; then
-            ui_symlink "$target" "${UNINSTALL_SOURCES[$index]}"
-        fi
-        backups=()
-        backup_times=()
-        owned=true
-        # Unowned files can be restored only through an explicit backup choice.
-        if [[ ( -e "$target" || -L "$target" ) ]] && ! configuration_owned "$target" "${UNINSTALL_SOURCES[$index]}" "${UNINSTALL_CONFIG_KINDS[$index]}"; then
-            owned=false
-            if [[ -n "${UNINSTALL_SOURCES[$index]}" && -L "$target" ]]; then
-                ui_symlink "$target" "$(readlink "$target")"
-                ui_value 'Current link' 'This link points outside the current checkout.' "$UI_PROGRESS"
-                ui_value 'This checkout' "$DOTFILES_DIR"
-                printf '  Selecting Remove link unlinks this file without changing its source.\n'
-            else
-                ui_value 'Current file' 'Existing or edited personal configuration; kept unless you choose a backup.' "$UI_MUTED"
-            fi
-        fi
+        [[ ! -e "$target" && ! -L "$target" ]] || visible=true
         for backup in "$target".backup.*/original; do
             [[ -e "$backup" || -L "$backup" ]] || continue
-            if [[ "$PLATFORM" == macos ]]; then
-                timestamp="$(stat -f %m "${backup%/original}")"
-            else
-                timestamp="$(stat -c %Y "${backup%/original}")"
-            fi
-            backups+=("$backup")
-            backup_times+=("$timestamp")
-            # Sort newest first without serializing paths or requiring GNU sort.
-            slot=$((${#backups[@]} - 1))
+            visible=true
+            if [[ ! -d "$target" || -L "$target" ]]; then action=restore; fi
+        done
+        UNINSTALL_CONFIG_VISIBLE+=("$visible")
+        if [[ "$action" == keep ]] && { [[ -L "$target" ]] || configuration_owned "$target" "${UNINSTALL_SOURCES[$index]}" "${UNINSTALL_CONFIG_KINDS[$index]}"; }; then action=remove; fi
+        [[ "$action" != keep ]] || continue
+        label="$(uninstall_configuration_label "$target")"
+        selected_targets+=("$index") planned_actions+=("$action")
+        if [[ "$action" == restore ]]; then UI_SELECT_LABELS+=("Restore $label"); UI_SELECT_DETAILS+=("$target; choose a backup if several exist")
+        elif [[ -L "$target" ]]; then UI_SELECT_LABELS+=("Remove link $label"); UI_SELECT_DETAILS+=("$target -> $(readlink "$target")")
+        else UI_SELECT_LABELS+=("Remove file $label"); UI_SELECT_DETAILS+=("$target"); fi
+        UI_SELECT_CHOICES+=(false)
+    done
+    if (( ${#selected_targets[@]} > 0 )); then ui_multiselect || return 1
+    else ui_value 'Configuration' 'No restorable backups or removable configuration found.' "$UI_MUTED"; fi
+    for ((option=0; option<${#selected_targets[@]}; option++)); do
+        [[ "${UI_SELECT_CHOICES[$option]}" == true ]] || continue
+        index="${selected_targets[$option]}" target="${UNINSTALL_TARGETS[${selected_targets[$option]}]}"
+        UNINSTALL_ACTIONS[$index]="${planned_actions[$option]}"
+        [[ "${planned_actions[$option]}" == restore ]] || continue
+        backups=() backup_times=()
+        for backup in "$target".backup.*/original; do
+            [[ -e "$backup" || -L "$backup" ]] || continue
+            if [[ "$PLATFORM" == macos ]]; then timestamp="$(stat -f %m "${backup%/original}")"
+            else timestamp="$(stat -c %Y "${backup%/original}")"; fi
+            backups+=("$backup") backup_times+=("$timestamp")
+            slot=$((${#backups[@]}-1))
             while (( slot > 0 )); do
-                previous=$((slot - 1))
+                previous=$((slot-1))
                 (( backup_times[slot] > backup_times[previous] )) || break
-                swap="${backups[$previous]}"
-                backups[$previous]="${backups[$slot]}"
-                backups[$slot]="$swap"
-                swap="${backup_times[$previous]}"
-                backup_times[$previous]="${backup_times[$slot]}"
-                backup_times[$slot]="$swap"
+                swap="${backups[$previous]}"; backups[$previous]="${backups[$slot]}"; backups[$slot]="$swap"
+                swap="${backup_times[$previous]}"; backup_times[$previous]="${backup_times[$slot]}"; backup_times[$slot]="$swap"
                 slot=$previous
             done
         done
-        if [[ "$owned" == false && "${remove_choices[$index]}" != true ]] && { (( ${#backups[@]} == 0 )) || [[ -d "$target" && ! -L "$target" ]]; }; then
-            UNINSTALL_ACTIONS+=(keep) UNINSTALL_BACKUPS+=("")
-            ui_value 'Keep unchanged' 'No restorable backup for this file; existing configuration is preserved.' "$UI_MUTED"
-            continue
-        fi
-        if (( ${#backups[@]} > 0 )); then
-            backup_labels=()
+        selected=0
+        if (( ${#backups[@]} > 1 )); then
+            ui_section "Backup for ${target##*/}"
+            local backup_date
             for ((slot=0; slot<${#backups[@]}; slot++)); do
-                if [[ "$PLATFORM" == macos ]]; then
-                    backup_date="$(date -r "${backup_times[$slot]}" '+%Y-%m-%d %H:%M:%S %Z')"
-                else
-                    backup_date="$(date -d "@${backup_times[$slot]}" '+%Y-%m-%d %H:%M:%S %Z')"
-                fi
-                label="$((slot + 1))  $backup_date"
-                if (( slot == 0 )); then label="$label (newest)"; fi
-                backup_labels+=("$label")
-                ui_columns "$label"
+                if [[ "$PLATFORM" == macos ]]; then backup_date="$(date -r "${backup_times[$slot]}" '+%Y-%m-%d %H:%M:%S %Z')"
+                else backup_date="$(date -d "@${backup_times[$slot]}" '+%Y-%m-%d %H:%M:%S %Z')"; fi
+                ui_value "$((slot+1))) $backup_date" "${backups[$slot]}"
             done
-            for ((slot=0; slot<${#backups[@]}; slot++)); do
-                ui_value "${backup_labels[$slot]}" "${backups[$slot]}" "$UI_SUCCESS"
+            while :; do
+                ui_ask 'Which backup should be restored?' '[number] default: 1 (newest)'
+                read -r choice || { UI_CANCELED=true; return 1; }
+                choice="${choice:-1}" selected=''
+                for ((slot=0; slot<${#backups[@]}; slot++)); do
+                    if [[ "$choice" == "$((slot+1))" ]]; then selected="$slot"; break; fi
+                done
+                [[ -z "$selected" ]] || break
+                printf '  Enter a listed backup number.\n'
             done
-            choice=n
-            if [[ "${restore_choices[$index]}" == true ]]; then choice=y; fi
-            if [[ "$choice" =~ ^[Yy]$ ]]; then
-                selected=0
-                if (( ${#backups[@]} > 1 )); then
-                    local backup_default=1
-                    if [[ "${REVIEW_EDITING:-false}" == true ]]; then
-                        for ((prior=0; prior<${#previous_targets[@]}; prior++)); do
-                            [[ "${previous_targets[$prior]}" == "$target" ]] || continue
-                            for ((slot=0; slot<${#backups[@]}; slot++)); do
-                                if [[ "${backups[$slot]}" == "${previous_backups[$prior]}" ]]; then backup_default=$((slot+1)); fi
-                            done
-                        done
-                    fi
-                    while :; do
-                        ui_ask 'Which backup should be restored?' "[number] default: $backup_default"
-                        read -r choice || { UI_CANCELED=true; return 1; }
-                        choice="${choice:-$backup_default}"
-                        selected=''
-                        for ((slot=0; slot<${#backups[@]}; slot++)); do
-                            if [[ "$choice" == "$((slot + 1))" ]]; then selected=$slot; break; fi
-                        done
-                        [[ -z "$selected" ]] || break
-                        printf '  Enter a listed backup number from 1 to %s.\n' "${#backups[@]}"
-                    done
-                fi
-                UNINSTALL_ACTIONS+=(restore)
-                UNINSTALL_BACKUPS+=("${backups[$selected]}")
-                continue
-            fi
-            if [[ "${remove_choices[$index]}" != true ]]; then
-                UNINSTALL_ACTIONS+=(keep) UNINSTALL_BACKUPS+=("")
-                continue
-            fi
         fi
-        if [[ "${remove_choices[$index]}" != true ]]; then
-            UNINSTALL_ACTIONS+=(keep) UNINSTALL_BACKUPS+=("")
-            continue
-        fi
-        UNINSTALL_ACTIONS+=(remove)
-        UNINSTALL_BACKUPS+=("")
-        if (( ${#backups[@]} == 0 )); then
-            ui_value 'Planned action' 'Remove setup-owned configuration; no backup is available.' "$UI_PROGRESS"
-        fi
+        UNINSTALL_BACKUPS[$index]="${backups[$selected]}"
     done
-    UNINSTALL_BACKUP_SIGNATURES=()
-    UNINSTALL_TARGET_SIGNATURES=()
-    for ((index=0; index<${#UNINSTALL_BACKUPS[@]}; index++)); do
+    UNINSTALL_BACKUP_SIGNATURES=() UNINSTALL_TARGET_SIGNATURES=()
+    for ((index=0; index<${#UNINSTALL_TARGETS[@]}; index++)); do
         UNINSTALL_BACKUP_SIGNATURES+=("$(backup_signature "${UNINSTALL_BACKUPS[$index]}")")
         UNINSTALL_TARGET_SIGNATURES+=("$(uninstall_target_signature "${UNINSTALL_TARGETS[$index]}")")
     done
-
 }
 
 revert_setup() {
@@ -495,7 +324,6 @@ revert_setup() {
     for ((index=0; index<${#UNINSTALL_TARGETS[@]}; index++)); do
         target="${UNINSTALL_TARGETS[$index]}"
         [[ "${UNINSTALL_ACTIONS[$index]}" != keep ]] || {
-            if [[ "${UNINSTALL_CONFIG_VISIBLE[$index]:-true}" == true ]]; then APPLY_KEPT=$((${APPLY_KEPT:-0}+1)); fi
             continue
         }
         uninstall_target_unchanged "$index" || {
@@ -515,7 +343,6 @@ revert_setup() {
             else
                 cp -a "$target" "$recovery/original" || return $?
             fi
-            APPLY_RECOVERY_COPIES+=("$recovery/original")
             ui_value 'Recovery copy' "$recovery/original" "$UI_SUCCESS"
         fi
         if [[ ( "${UNINSTALL_CONFIG_KINDS[$index]:-owned_file}" == git_config || "${UNINSTALL_CONFIG_KINDS[$index]:-owned_file}" == nvm_alias ) && "${UNINSTALL_ACTIONS[$index]}" == restore ]]; then
@@ -523,7 +350,6 @@ revert_setup() {
             mkdir -p "$(dirname "$target")"
             cp -p "$backup" "$target" || return $?
             forget_install "${UNINSTALL_CONFIG_KINDS[$index]}" "$target" || return $?
-            APPLY_RESTORED=$((${APPLY_RESTORED:-0}+1))
             ui_value 'Restored file' "$target" "$UI_SUCCESS"
             continue
         fi
@@ -532,10 +358,8 @@ revert_setup() {
         if [[ "${UNINSTALL_ACTIONS[$index]}" == restore ]]; then
             mkdir -p "$(dirname "$target")"
             cp -a "$backup" "$target" || return $?
-            APPLY_RESTORED=$((${APPLY_RESTORED:-0}+1))
             ui_value 'Restored file' "$target" "$UI_SUCCESS"
         else
-            APPLY_REMOVED=$((${APPLY_REMOVED:-0}+1))
             ui_value 'Removed configuration' "$target" "$UI_SUCCESS"
         fi
         if [[ -z "${UNINSTALL_SOURCES[$index]}" ]]; then forget_install "${UNINSTALL_CONFIG_KINDS[$index]:-owned_file}" "$target" || return $?; fi

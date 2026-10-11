@@ -58,7 +58,12 @@ tool_package() {
 
 # Callers control metadata refreshes and conditional support packages.
 install_native_packages() {
-    (( $# > 0 )) || return 0
+    local package missing=()
+    for package in "$@"; do
+        if ! package_installed "$package"; then missing+=("$package"); fi
+    done
+    (( ${#missing[@]} > 0 )) || return 0
+    set -- "${missing[@]}"
     case "$PLATFORM" in
         macos) brew install "$@" ;;
         arch) install_arch_packages "$@" ;;

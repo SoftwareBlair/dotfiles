@@ -18,8 +18,8 @@ bash .scripts/setup.sh
 Run setup as your normal user. Downloads need network access; system packages
 use `sudo`. Before tool checks, setup tests HTTPS access with short timeouts.
 If the check fails, choose Retry, Continue offline or Cancel. Offline mode checks
-local installations and reports either "Installed: update status unavailable" or
-"Not installed". It skips tool selection, prerequisite installation, updates and
+local installations and reports either "Installed" or
+"Not installed". It skips tool selection, prerequisite installation and
 Node setup. Git and shell configuration can continue; Git configuration is skipped
 if Git is missing. The final review marks tool installation as skipped. Installation
 helpers also stop without making changes when offline mode is selected.
@@ -27,35 +27,22 @@ If curl is missing, the check reports that it is unavailable and allows prerequi
 installation to proceed. Configuration-only helpers and revert skip the network
 check. A successful check does not guarantee that every package source is reachable.
 
-Tool selection comes next. Missing tools start selected; installed
-tools and available updates are optional. Use Up/Down to move, Space to toggle a tool, and Enter to accept the list. Press `a`
-to select all, `n` to clear optional tools, or `q` to cancel. Plain terminals and
-scripted input use numbers separated by spaces or commas, `all`, and `none`.
-Required prerequisites are highlighted in mint and stay selected. Git LFS is an
-optional tool. Zsh autosuggestions, syntax
-highlighting and z have separate choices, as do Node, Corepack, Yarn, pnpm and Bun.
-In this setup, Yarn and pnpm require Corepack and Node; Corepack requires Node.
-Selecting a dependent tool selects its prerequisites. Deselecting Node or
-Corepack also deselects the tools that require it. Deselected tools are left
-unchanged by tool installation.
-Review all selections together in the final "Review & confirm" section.
-Tools confirmed as up to date are omitted from selection and reused when needed
-as dependencies. Missing tools, available updates and unavailable update checks
-remain selectable. If every tool is up to date, setup skips tool selection.
+Tool selection comes next. Local checks show **Installed** or **Not installed**.
+Existing tools are reused and omitted from selection; setup does not check for
+updates or upgrade them. Missing tools start selected. Use Up/Down and Space to
+toggle tools, then Enter to continue. Press `a` to select all, `n` to clear
+optional selections, or `q` to cancel. Plain input accepts numbers, `all` and `none`.
 
-The list shows installed versions and update availability where they can be
-checked. Native package checks use cached package-manager metadata without
-refreshing it or asking for sudo. Cached results are labelled. Node LTS,
-Corepack, cached Yarn/pnpm versions, z, Bun and upstream Starship use read-only upstream
-requests with short timeouts. Checks that cannot determine a version or reach
-upstream show "Installed: update status unavailable". Yarn/pnpm shims are not
-executed during checks, since doing so can trigger a download. Package-manager versions and
-upstream versions can differ. Selected updates wait for final confirmation.
+Tools are grouped into terminal tools, languages, JavaScript tooling and containers.
+Required prerequisites are highlighted in mint and cannot be deselected. Zsh
+plugins, Node, Corepack, Yarn, pnpm and Bun remain individual choices.
+Yarn and pnpm require Corepack and Node in this setup. Selecting a dependent tool
+selects its prerequisites; deselecting a prerequisite clears its dependents.
+Availability checks do not execute Yarn/pnpm shims or contact upstream services.
 
 Choose your Git settings and how to handle existing shell configuration.
-On macOS, you also choose whether to
-update Homebrew tools. Review all choices in the final overview, then confirm
-to start installation and configuration. No or end-of-input
+Review all choices in the final overview, then confirm
+to install missing tools and apply configuration. No or end-of-input
 at that confirmation cancels without changes.
 
 Within configuration sections, `Step X of Y` tracks the questions or files under
@@ -78,20 +65,9 @@ in `.zsh/colors.zsh`:
 completion messages. Use a terminal with true-color support. Set `NO_COLOR=1`
 to remove colors. Add `--plain` for numbered selections and static output in a
 terminal. Redirected output and terminals with `TERM=dumb` also use plain text.
-Tool choices are grouped into terminal tools, languages, Node tooling and containers.
-Use `b` for terminal tools or `d` for terminal tools plus Go, Python and Node.
-Presets replace optional selections; you can still toggle each tool separately.
-Required prerequisites remain included.
-
-At the final review, enter `tools`, `git` or `shell` to revisit setup choices.
-Uninstall accepts `config` or `packages`. Other sections keep their answers.
-When editing Git details, Enter keeps the reviewed name, email and editor;
-enter `-` for the editor to leave that setting unchanged. Enter exits a dry run.
-
-Completion lists completed stages and relevant next steps. On failure, setup
-reports the failed stage, completed stages and a command to preview a revert.
-The installation record tracks tools actually added; retrying setup reuses
-existing installations.
+Review & confirm offers apply or cancel. To change an earlier answer, cancel
+and restart setup. Dry runs finish when you press Enter. Completion shows relevant
+next steps; failures name the task and explain how to retry or preview a revert.
 
 Shell helpers use that palette too. Starship styles reference named colors in
 its `[palettes.dotfiles]` table.
@@ -125,10 +101,10 @@ plugin into `${XDG_DATA_HOME:-$HOME/.local/share}/dotfiles/plugins/z`.
 On all systems, setup uses NVM's
 [upstream installer](https://github.com/nvm-sh/nvm#installing-and-updating), pinned
 to v0.40.8. It reuses existing NVM installations and default Node versions.
-Setup selects the default Node version, installs the latest
-[Corepack](https://github.com/nodejs/corepack), enables `yarn` and `pnpm` in that
-NVM version's bin directory, and downloads Yarn stable and pnpm latest as the
-defaults. Projects can select a different version through their `packageManager`
+Setup activates the default Node version. Selected missing Node tools use
+[Corepack](https://github.com/nodejs/corepack), Yarn stable and pnpm latest.
+Existing installations are reused. Manager shims are enabled in that NVM
+version's bin directory. Projects can select a different version through their `packageManager`
 field. Setup leaves project manifests unchanged.
 
 Corepack, Yarn and pnpm are installed per Node version. After switching to another
@@ -139,15 +115,15 @@ default Node version may need an upgrade to run current Corepack, Yarn and pnpm
 releases.
 
 Bun is an independent selection and does not require Node or Corepack. On macOS,
-setup uses Homebrew's `oven-sh/bun/bun` formula. On Linux, it updates an existing
-package-managed installation with its package manager, or uses the
+setup uses Homebrew's `oven-sh/bun/bun` formula. On Linux, it reuses an existing
+installation, or uses the
 [official Bun installer](https://bun.sh/docs/installation) to place the binary in
 `~/.local/bin/bun`. The installer runs in a temporary directory and does not edit
 your shell files. Linux setup installs `unzip` if needed. Setup records a new Bun
 binary for optional removal during revert and preserves it if it has changed.
 
 Setup installs terminal tools and fonts. It does not install GUI applications
-or configure a Git editor.
+or install Git editors.
 
 Setup assumes your system is up to date and does not run a full system update.
 Package metadata is refreshed when needed to install tools. Arch installs use
@@ -219,7 +195,7 @@ offers to create `${ZDOTDIR:-$HOME}/.zprofile`, a regular file with comments whe
 you can add your own login-shell settings. The default is to leave it absent.
 Setup keeps existing profiles, including symlinks, unchanged.
 
-The first shell step lists both files and asks how to handle existing files
+The second shell step lists both files and asks how to handle existing files
 or foreign links. The choice applies to all listed files that need replacement:
 
 1. Save a backup, then link the configuration. This is the default.
@@ -249,52 +225,23 @@ backs up the existing files and keeps unrelated keys. It recognizes `~/.gitconfi
 The final review groups planned Git settings into `.gitconfig` sections with
 colored values. Comments mark optional settings that will be left unchanged.
 
-Git details starts with three steps: name, email, and an optional editor command
-with no default. Enter keeps the
-existing editor setting. If you enter a command, setup asks whether to append
-`--wait`, defaulting to yes; use this only with an editor that supports it.
-For `zed`, the next question offers to link the repo settings and Houston theme,
-also defaulting to yes. Existing files are backed up, correct links are kept,
-and changes wait for final confirmation. Selecting no leaves Zed configuration
-unchanged. Setup does not install Zed. Revert can restore these backups or remove
-these repo links. Add credentials through private local configuration.
+Git details asks for your name, email and optional editor command. Enter keeps
+an existing editor setting. Compatible GUI editors offer `--wait`, defaulting to
+yes; terminal editors keep their normal blocking command. Unknown editors offer
+`--wait` only as an opt-in. Zed users can also link the repo settings and Houston
+theme, with backups for existing files. Setup does not install Zed.
 
-Rebase on pull (`pull.rebase`), commit signing (`commit.gpgsign`), tag pruning
-(`fetch.pruneTags`) and recorded conflict resolutions (`rerere.enabled`) appear
-in a fourth step as a multi-select. All start selected. Use Up/Down and Space
-to toggle settings, then Enter to continue, just as with tools. Plain terminals
-accept numbers, `all`, and `none`. Selected settings are set to true; deselected
-settings are set to false. Signing requires a working signing key.
-For OpenPGP signing, setup detects the GPG executable and sets `gpg.program` when
-no program is already configured. It keeps existing signing formats and programs.
-Setup checks the signing program and, for an existing OpenPGP keyring, looks for
-an eligible secret key without unlocking keys or starting an agent. Finding a key
-does not prove that signing works. Missing or unverified signing setup is shown
-in the final review, with a choice to keep signing enabled (the default) or defer
-it by setting `commit.gpgsign=false`. SSH and X.509 signing readiness remains
-unverified. Setup does not install GPG or create keys.
+One default-yes question offers the recommended settings shown before the prompt:
+`pull.rebase=true`, `fetch.pruneTags=true`, `rerere.enabled=true`,
+`init.defaultBranch=main` and the `hist` alias. Declining leaves those settings
+unchanged. Name, email and an entered editor still apply.
 
-Terminal editors such as Vim, Neovim and Nano keep their blocking command without
-an added `--wait`. Known GUI editors such as Zed offer `--wait` with a Yes default;
-unknown editors default to keeping the entered command. An existing `--wait` flag
-is kept without adding another. Blank Git names and emails are retried, and Yes/No
-questions reject invalid answers without discarding earlier choices.
-
-Git LFS filters are configured only when Git LFS is installed or selected for
-installation. Otherwise existing LFS settings are kept unchanged. If the selected
-Git LFS installation fails, setup stops before adding its filters.
-
-Tag pruning takes effect when pruning is enabled through `--prune`, `fetch.prune`
-or remote settings; it can delete local tags absent from the remote. Setup leaves
-those pruning settings and Git's normal tag-fetching behavior unchanged.
-
-The shell loads plugins from Homebrew, Arch, Fedora or Debian package paths
-when present. Zsh starts even if plugins are missing. Starship uses an absolute
-config path, so changing directories does not change the prompt.
-The clock, username, directory and prompt markers use explicit RGB colors
-for consistent shades across terminal themes.
-Use a terminal with true-color support; font rendering and terminal backgrounds
-still depend on your terminal settings.
+Commit signing has a separate question. The default is No unless a signing program
+and key setting are found. Setup inspects the configured
+signing format, program and key setting, but does not execute the signing program,
+inspect secret keys or test signing. For OpenPGP, it detects GPG when no program
+is configured. Existing signing formats and programs are preserved. Verify signing
+before committing, or choose No to set `commit.gpgsign=false`.
 
 ## Uninstall
 
@@ -307,20 +254,14 @@ another checkout with an installation record, uninstall offers to use that
 record for tool selection. Declining keeps those tools. Without a record,
 uninstall keeps packages because it cannot determine which ones setup added.
 
-The first step is a multi-select of configuration actions. Choose Restore to
-replace a file or link with a backup, or Remove link to undo a symlink without
-changing its source file. These choices are mutually exclusive for each file.
-Nothing starts selected. Deselect both actions to keep the current configuration.
-Only selected restores need a backup review; kept files appear in the final plan.
-Zed settings and theme links appear by name. If the Zed configuration or themes
-directory itself is a symlink, uninstall offers to remove that directory link
-instead of touching files inside its source. Regular personal Zed files are kept.
+The first step lists each configuration once. Selecting a file restores its
+backup when available; otherwise it removes its managed file or symlink.
+Source files and historical backups are kept. Nothing starts selected.
+Personal files without a backup or an unchanged setup ownership record are kept.
+Zed settings, theme and directory links are handled without changing link sources.
 
-Use Up/Down and Space to select actions, then Enter to continue. In plain input
-mode, enter numbers to toggle selections. `all` selects restoration when a backup
-exists and removal otherwise; `none` clears every selection. Press Enter on an
-empty line to continue. Use `r` to select available restores or `l` to select
-link/file removals; each shortcut replaces the previous selections.
+Use Up/Down and Space, then Enter to continue. Plain input accepts numbers,
+`all` and `none`. When several backups exist, choose one from the dated list.
 
 Backups are offered even for edited files or links to another checkout. They
 are listed newest first, with dates and times. If there are several, choose a
@@ -337,8 +278,7 @@ existing configuration or backup are omitted. An unchanged `.zprofile` created
 by setup can be selected for removal; edited profiles are kept.
 
 New Git changes are recorded too. For an unchanged Git file with a backup,
-uninstall asks whether to restore the complete file. The default keeps current
-settings and backups. If setup created the file without a backup, uninstall can
+uninstall offers restoration of the complete file. Nothing is selected by default. If setup created the file without a backup, uninstall can
 remove it. Git files edited after setup are kept unless you choose a backup.
 Restoration preserves personal
 symlinks. Git backups from older setups can also be restored without an ownership
@@ -350,14 +290,14 @@ the same restoration choice. Node versions that existed before setup are kept.
 Before removing configuration, uninstall checks every planned target and selected
 backup again. If either has changed, it stops before removing configuration.
 
-It then lists recorded packages, runtimes and installed files in a multi-select.
-Use Space to select individual installations for removal, then Enter to continue.
+It then offers optional removal by tool. Recorded packages and support files for
+the same tool follow that choice. Use Space to select tools, then Enter to continue.
 Nothing starts selected, so continuing without selections reverts configuration
 only. The same number controls work in plain input mode. Required support files
 are kept when a Node version is retained. Review the summary and confirm before
 any changes start.
 The selection list loads before file inspection. Only selected installations are
-checked, with a progress bar; removal verifies their inventories again before
+checked; removal verifies their inventories again before
 deleting anything.
 Setup records the packages it explicitly installs, new Node versions, Corepack
 and individual tool/font files. Uninstall uses those records to decide what it

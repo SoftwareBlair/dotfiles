@@ -49,39 +49,6 @@ ui_init
     ! LC_ALL=C grep -q $'\033' "$CHECK_TMP/offline"
 )
 
-# Offline upstream checks do not invoke curl; local versions are still inspected.
-(
-    NETWORK_STATE=offline PLATFORM=arch
-    curl() { echo 'Unexpected network request' >&2; exit 1; }
-    [[ -z "$(upstream_version https://example.invalid)" ]]
-    native_tool_status() { return 1; }
-    type() { [[ "$*" == '-P node' ]] || builtin type "$@"; }
-    node() { printf 'v22.0.0\n'; }
-    mkdir -p "$HOME/.nvm"
-    printf 'fixture\n' > "$HOME/.nvm/nvm.sh"
-    probe_tool_status node
-    [[ "$TOOL_VERSION" == v22.0.0 && "$TOOL_STATE" == unknown ]]
-)
-
-# Offline native probes report installation without consulting candidate metadata.
-(
-    NETWORK_STATE=offline
-    fixture_installed=true
-    pacman() { [[ "$1" == -Q ]] || exit 1; [[ "$fixture_installed" == true ]] || return 1; printf 'github-cli 1.0.0\n'; }
-    dpkg-query() { [[ "$fixture_installed" == true ]] || return 1; printf 'installed 1.0.0\n'; }
-    apt-cache() { echo 'Unexpected candidate query' >&2; exit 1; }
-    rpm() { [[ "$fixture_installed" == true ]] || return 1; printf '1.0.0\n'; }
-    dnf() { echo 'Unexpected candidate query' >&2; exit 1; }
-    brew() { [[ "$1" == list ]] || exit 1; [[ "$fixture_installed" == true ]] || return 1; printf 'gh 1.0.0\n'; }
-    for PLATFORM in arch fedora debian macos; do
-        fixture_installed=true
-        native_tool_status gh
-        [[ "$TOOL_STATE" == unknown && "$TOOL_CACHED" == false ]]
-        fixture_installed=false
-        if native_tool_status gh; then exit 1; fi
-    done
-)
-
 # Full offline setup skips selection and every installation, but can link configuration.
 (
     detect_platform() { PLATFORM=arch; }
@@ -90,7 +57,7 @@ ui_init
     package_installed() { return 0; }
     probe_tool_status() {
         TOOL_STATE=missing TOOL_VERSION='' TOOL_CACHED=false
-        if [[ "$1" == gh ]]; then TOOL_STATE=current TOOL_VERSION=1.0.0 TOOL_CACHED=true; fi
+        if [[ "$1" == gh ]]; then TOOL_STATE=installed TOOL_VERSION=1.0.0 TOOL_CACHED=true; fi
     }
     ui_tool_selector() { echo 'Unexpected offline tool selection' >&2; exit 1; }
     install_dependencies() { echo 'Unexpected installation' >&2; exit 1; }
@@ -99,7 +66,7 @@ ui_init
     main --dry-run <<< $'2\nn\nn\ny' > "$CHECK_TMP/dry-output"
     [[ "$calls" == 1 && ! -e "$HOME/.zshrc" ]]
     grep -q 'Dry run complete' "$CHECK_TMP/dry-output"
-    grep -q 'Installed: update status unavailable' "$CHECK_TMP/dry-output"
+    grep -q 'Installed' "$CHECK_TMP/dry-output"
     grep -q 'Not installed' "$CHECK_TMP/dry-output"
     ! grep -Eq 'Installed: (up to date|out of date)|\(cached\)|Select tools' "$CHECK_TMP/dry-output"
     grep -q 'Skipped: offline mode' "$CHECK_TMP/dry-output"
