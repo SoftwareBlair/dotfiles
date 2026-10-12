@@ -4,3 +4,6 @@ export NVM_DIR="${NVM_DIR:-$HOME/.nvm}"
 export STARSHIP_CONFIG="${${(%):-%x}:A:h}/.config/starship.toml"
 typeset -U path
 path=("$HOME/.local/bin" $path)
+
+# Vite+ bin (https://viteplus.dev)
+. "$HOME/.config/vite-plus/env"

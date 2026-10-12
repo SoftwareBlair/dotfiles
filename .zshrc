@@ -51,3 +51,6 @@ _dotfiles_source_first \
 
 unfunction _dotfiles_source_first
 unset _dotfiles_brew_prefix
+
+# Vite+ bin (https://viteplus.dev)
+. "$HOME/.config/vite-plus/env"
