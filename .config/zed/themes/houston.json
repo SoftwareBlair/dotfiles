@@ -1,5 +1,5 @@
 {
-  "$schema": "https://zed.dev/schema/themes/v0.1.0.json",
+  "$schema": "https://zed.dev/schema/themes/v0.2.0.json",
   "name": "Houston",
   "author": "Converted from VS Code Houston Theme",
   "themes": [
@@ -13,7 +13,7 @@
         "border.selected": "#00daef",
         "border.transparent": "#00000000",
         "border.disabled": "#545864",
-        "elevated_surface.background": "#23262d",
+        "elevated_surface.background": "#252526",
         "surface.background": "#17191e",
         "background": "#17191e",
         "element.background": "#23262d",
@@ -27,7 +27,7 @@
         "ghost_element.active": "#2d4860",
         "ghost_element.selected": "#2d4860",
         "ghost_element.disabled": "#545864",
-        "text": "#eef0f9",
+        "text": "#cccccc",
         "text.muted": "#858b98",
         "text.placeholder": "#858b98",
         "text.disabled": "#545864",
@@ -39,6 +39,7 @@
         "icon.accent": "#00daef",
         "status_bar.background": "#17548b",
         "title_bar.background": "#17191e",
+        "title_bar.inactive_background": "#3c3c3c99",
         "toolbar.background": "#17191e",
         "tab_bar.background": "#23262d",
         "tab.inactive_background": "#23262d",
@@ -60,11 +61,11 @@
         "editor.highlighted_line.background": "#23262d",
         "editor.line_number": "#545864",
         "editor.active_line_number": "#858b98",
-        "editor.invisible": "#545864",
+        "editor.invisible": "#cc75f450",
         "editor.wrap_guide": "#545864",
         "editor.active_wrap_guide": "#545864",
-        "editor.document_highlight.read_background": "#add6ff34",
-        "editor.document_highlight.write_background": "#ad5dca44",
+        "editor.document_highlight.read_background": "#494949b8",
+        "editor.document_highlight.write_background": "#004972b8",
         "terminal.background": "#17191e",
         "terminal.foreground": "#cccccc",
         "terminal.bright_foreground": "#eef0f9",
@@ -94,9 +95,9 @@
         "terminal.ansi.bright_white": "#fafafa",
         "terminal.ansi.dim_white": "#bfc1c9",
         "link_text.hover": "#54b9ff",
-        "conflict": "#ffd493",
-        "conflict.background": "#ffd49324",
-        "conflict.border": "#ffd493",
+        "conflict": "#00daef",
+        "conflict.background": "#00daef24",
+        "conflict.border": "#00daef",
         "created": "#4bf3c8",
         "created.background": "#4bf3c824",
         "created.border": "#4bf3c8",
@@ -151,14 +152,17 @@
             "color": "#ffd493"
           },
           "comment": {
-            "color": "#858b98",
+            "color": "#eef0f98f",
             "font_style": "italic"
           },
           "comment.doc": {
-            "color": "#858b98",
+            "color": "#eef0f98f",
             "font_style": "italic"
           },
           "constant": {
+            "color": "#ffd493"
+          },
+          "constant.builtin": {
             "color": "#ffd493"
           },
           "constructor": {
@@ -181,6 +185,9 @@
           "function": {
             "color": "#00daef"
           },
+          "function.builtin": {
+            "color": "#eef0f9"
+          },
           "hint": {
             "color": "#54b9ff",
             "font_weight": 700
@@ -197,6 +204,9 @@
           },
           "link_uri": {
             "color": "#54b9ff"
+          },
+          "namespace": {
+            "color": "#acafff"
           },
           "number": {
             "color": "#ffd493"
@@ -216,6 +226,9 @@
           },
           "property": {
             "color": "#4bf3c8"
+          },
+          "property.json_key": {
+            "color": "#cc75f4"
           },
           "punctuation": {
             "color": "#eef0f9"
@@ -250,6 +263,9 @@
           "tag": {
             "color": "#54b9ff"
           },
+          "tag.doctype": {
+            "color": "#eef0f9"
+          },
           "text.literal": {
             "color": "#ffd493"
           },
@@ -260,14 +276,21 @@
           "type": {
             "color": "#acafff"
           },
+          "type.builtin": {
+            "color": "#acafff"
+          },
           "variable": {
             "color": "#4bf3c8"
+          },
+          "variable.parameter": {
+            "color": "#eef0f9",
+            "font_style": "italic"
           },
           "variable.special": {
             "color": "#acafff"
           },
           "variant": {
-            "color": "#acafff"
+            "color": "#eef0f9"
           }
         }
       }
