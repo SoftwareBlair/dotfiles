@@ -6,4 +6,14 @@ typeset -U path
 path=("$HOME/.local/bin" $path)
 
 # Vite+ bin (https://viteplus.dev)
-. "$HOME/.config/vite-plus/env"
+case "$OSTYPE" in
+    darwin*) vite_env="$HOME/.vite-plus/env" ;;
+    linux*)  vite_env="$HOME/.config/vite-plus/env" ;;
+    *)       vite_env="" ;;
+esac
+
+if [[ -f "$vite_env" ]]; then
+    source "$vite_env"
+fi
+
+unset vite_env
