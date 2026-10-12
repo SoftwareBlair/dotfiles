@@ -6,4 +6,4 @@ typeset -U path
 path=("$HOME/.local/bin" $path)
 
 # Vite+ bin (https://viteplus.dev)
-. "/home/brandonblair/.config/vite-plus/env"
+. "$HOME/.config/vite-plus/env"
