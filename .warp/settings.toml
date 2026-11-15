@@ -1,48 +1,93 @@
-[code]
 
-[code.editor]
-open_file_editor = { external_editor = "vs_code" }
+# Warp settings
+# Managed in dotfiles. Keep theme colors in houston.yaml.
 
+# ============================================================================
+# General and Account
+# ============================================================================
+[general]
+default_session_mode = "terminal"
+quit_on_last_window_closed = true
+restore_session = true
+login_item = false
+
+[account]
+is_settings_sync_enabled = true
+
+# ============================================================================
+# Appearance and Theme
+# ============================================================================
 [appearance]
 spacing = "normal"
-
-[appearance.input]
-input_mode = "pinned_to_bottom"
-
-[appearance.icon]
-app_icon = "original"
-
-[appearance.panes]
-should_dim_inactive_panes = true
-
-[appearance.text]
-notebook_font_size = 14.0
-font_size = 14.0
-font_name = "Hack Nerd Font Mono"
-enforce_minimum_contrast = "only_named_colors"
-
-[appearance.tabs]
-workspace_decoration_visibility = "always_show"
-
-[appearance.window]
-override_opacity = 100
-override_blur = 64
 
 [appearance.themes]
 system_theme = false
 theme = { custom = { name = "Houston", path = "houston.yaml" } }
 
+[appearance.text]
+font_name = "Hack Nerd Font Mono"
+font_size = 14.0
+font_weight = "normal"
+line_height_ratio = 1.25
+ligature_rendering_enabled = false
+notebook_font_size = 14.0
+match_ai_font = true
+enforce_minimum_contrast = "only_named_colors"
+
+[appearance.cursor]
+cursor_display_type = "bar"
+cursor_blink = "enabled"
+
+[appearance.window]
+override_opacity = 100
+override_blur = 64
+
+[appearance.icon]
+app_icon = "original"
+
+[appearance.tabs]
+workspace_decoration_visibility = "always_show"
+
 [appearance.vertical_tabs]
 enabled = true
 use_latest_prompt_as_title = false
 
+[appearance.panes]
+should_dim_inactive_panes = true
+
+[appearance.input]
+input_mode = "pinned_to_bottom"
+
 [appearance.full_screen_apps]
 alt_screen_padding = { custom = { uniform_padding = 0.0 } }
 
+# ============================================================================
+# Terminal and Shell Input
+# ============================================================================
+[terminal]
+osc52_clipboard_access = "read_write"
+
+[terminal.input]
+input_box_type_setting = "classic"
+honor_ps1 = true
+completions_open_while_typing = true
+command_corrections = true
+alias_expansion_enabled = false
+
+# ============================================================================
+# Editor Integration and Workflows
+# ============================================================================
+[code.editor]
+open_file_editor = { external_editor = "zed" }
+
+[workflows]
+show_global_workflows_in_universal_search = true
+
+# ============================================================================
+# AI Agents
+# ============================================================================
 [agents]
 cloud_conversation_storage_enabled = false
-
-[agents.warp_agent]
 
 [agents.warp_agent.active_ai]
 agent_mode_query_suggestions_enabled = false
@@ -53,12 +98,21 @@ code_suggestions_enabled = false
 nld_in_terminal_enabled = true
 ai_auto_detection_enabled = false
 
-[agents.execution_profiles]
-
 [agents.execution_profiles.default]
-apply_code_diffs = "agent_decides"
+name = "Default"
+
+# Approval and execution behavior
+execute_commands = "always_ask"
 ask_user_question = "always_ask"
+apply_code_diffs = "agent_decides"
+read_files = "agent_decides"
+run_agents = "always_ask"
+write_to_pty = "always_ask"
+computer_use = "never"
+web_search_enabled = true
 autosync_plans_to_warp_drive = true
+
+# Command, directory, and MCP restrictions
 command_allowlist = []
 command_denylist = [
   'bash(\s.*)?',
@@ -80,37 +134,39 @@ command_denylist = [
   'telnet(\s.*)?',
   'rm(\s.*)?',
 ]
-computer_use = "never"
 directory_allowlist = []
-execute_commands = "always_ask"
 mcp_allowlist = []
 mcp_denylist = []
 mcp_permissions = "agent_decides"
-name = "Default"
-read_files = "agent_decides"
-run_agents = "always_ask"
-web_search_enabled = true
-write_to_pty = "always_ask"
 
+# ============================================================================
+# Notifications
+# ============================================================================
+[notifications]
+toast_duration_secs = 8
+
+[notifications.preferences]
+mode = "enabled"
+play_notification_sound = true
+is_agent_task_completed_enabled = true
+is_long_running_enabled = true
+is_needs_attention_enabled = true
+is_password_prompt_enabled = true
+long_running_threshold = 30
+
+# ============================================================================
+# Privacy, Diagnostics, and Secret Redaction
+# ============================================================================
 [privacy]
 telemetry_enabled = true
 crash_reporting_enabled = true
 custom_secret_regex_list = [
   { name = "IPv4 Address", pattern = '\b((25[0-5]|(2[0-4]|1\d|[1-9]|)\d)\.?\b){4}\b' },
-  {
-    name = "IPv6 Address",
-    pattern = '\b((([0-9A-Fa-f]{1,4}:){1,6}:)|(([0-9A-Fa-f]{1,4}:){7}))([0-9A-Fa-f]{1,4})\b',
-  },
+  { name = "IPv6 Address", pattern = '\b((([0-9A-Fa-f]{1,4}:){1,6}:)|(([0-9A-Fa-f]{1,4}:){7}))([0-9A-Fa-f]{1,4})\b' },
   { name = "Slack App Token", pattern = '\bxapp-[0-9]+-[A-Za-z0-9_]+-[0-9]+-[a-f0-9]+\b' },
   { name = "Phone Number", pattern = '\b(\+\d{1,2}\s)?\(?\d{3}\)?[\s.-]\d{3}[\s.-]\d{4}\b' },
-  {
-    name = "AWS Access ID",
-    pattern = '\b(AKIA|A3T|AGPA|AIDA|AROA|AIPA|ANPA|ANVA|ASIA)[A-Z0-9]{12,}\b',
-  },
-  {
-    name = "MAC Address",
-    pattern = '\b((([a-zA-z0-9]{2}[-:]){5}([a-zA-z0-9]{2}))|(([a-zA-z0-9]{2}:){5}([a-zA-z0-9]{2})))\b',
-  },
+  { name = "AWS Access ID", pattern = '\b(AKIA|A3T|AGPA|AIDA|AROA|AIPA|ANPA|ANVA|ASIA)[A-Z0-9]{12,}\b' },
+  { name = "MAC Address", pattern = '\b((([a-zA-z0-9]{2}[-:]){5}([a-zA-z0-9]{2}))|(([a-zA-z0-9]{2}:){5}([a-zA-z0-9]{2})))\b' },
   { name = "Google API Key", pattern = '\bAIza[0-9A-Za-z-_]{35}\b' },
   { name = "Google OAuth ID", pattern = '\b[0-9]+-[0-9A-Za-z_]{32}\.apps\.googleusercontent\.com\b' },
   { name = "GitHub Classic Personal Access Token", pattern = '\bghp_[A-Za-z0-9_]{36}\b' },
@@ -127,37 +183,3 @@ custom_secret_regex_list = [
   { name = "Fireworks API Key", pattern = '\bfw_[a-zA-Z0-9]{24}\b' },
   { name = "Warp API Key", pattern = '\bwk-[0-9]+\.[A-Fa-f0-9.\-]+\b' },
 ]
-
-[workflows]
-show_global_workflows_in_universal_search = true
-
-[general]
-quit_on_last_window_closed = true
-login_item = false
-default_session_mode = "terminal"
-restore_session = true
-
-[terminal]
-osc52_clipboard_access = "read_write"
-
-[terminal.input]
-honor_ps1 = true
-command_corrections = true
-completions_open_while_typing = true
-alias_expansion_enabled = false
-input_box_type_setting = "classic"
-
-[notifications]
-toast_duration_secs = 8
-
-[notifications.preferences]
-is_agent_task_completed_enabled = true
-is_long_running_enabled = true
-is_needs_attention_enabled = true
-is_password_prompt_enabled = true
-long_running_threshold = 30
-mode = "enabled"
-play_notification_sound = true
-
-[account]
-is_settings_sync_enabled = true
