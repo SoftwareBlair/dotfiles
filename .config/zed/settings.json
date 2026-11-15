@@ -6,132 +6,229 @@
 // To see all of Zed's default settings without changing your
 // custom settings, run the `open default settings` command
 // from the command palette or from `Zed` application menu.
+
 {
-  "diff_view_style": "unified",
+  // General
+  "cli_default_open_behavior": "existing_window",
+  "confirm_quit": true,
+
+  // Appearance
+  "theme": "Houston",
+  "icon_theme": "Symbols Icon Theme",
+  "text_rendering_mode": "subpixel",
+
+  // Typography
+
+  // UI
+  "ui_font_family": "Liga SFMono Nerd Font",
+  "ui_font_fallbacks": [".ZedMono"],
+  "ui_font_size": 13,
+
+  // Editor
+  "buffer_font_family": "Liga SFMono Nerd Font",
+  "buffer_font_fallbacks": [".ZedMono"],
+  "buffer_font_size": 13,
+
+  // AI Agent
+  "agent_ui_font_size": 14,
+  "agent_buffer_font_size": 13,
+
+  // Editor Display
+  "colorize_brackets": true,
+  "indent_guides": {
+    "enabled": true,
+    "coloring": "fixed",
+    "background_coloring": "disabled",
+    "line_width": 1,
+    "active_line_width": 1,
+  },
+  "sticky_scroll": {
+    "enabled": true,
+  },
+  "minimap": {
+    "show": "always",
+    "display_in": "active_editor",
+    "max_width_columns": 80,
+    "thumb": "always",
+  },
+  "scrollbar": {
+    "show": "always",
+    "diagnostics": "warning",
+    "git_diff": true,
+    "search_results": true,
+    "selected_text": true,
+    "selected_symbol": true,
+  },
+  "tabs": {
+    "file_icons": true,
+    "git_status": true,
+    "show_diagnostics": "all",
+    "close_position": "right",
+    "show_close_button": "hover",
+    "activate_on_close": "history",
+  },
+
+  // Editor Behavior
+  "scroll_beyond_last_line": "off",
+  "soft_wrap": "editor_width",
+  "soft_wrap_indent": "same",
+  "reveal_if_open": true,
+  "close_on_file_delete": true,
+
+  // Project Navigation
+  "project_panel": {
+    "dock": "left",
+    "indent_size": 18,
+    "indent_guides": {
+      "show": "always",
+    },
+    "hide_gitignore": false,
+    "hide_hidden": false,
+    "git_status_indicator": true,
+    "diagnostic_badges": true,
+    "auto_reveal_entries": true,
+  },
   "outline_panel": {
     "dock": "left",
   },
+  "file_finder": {
+    "include_ignored": "all",
+  },
+  "file_scan_exclusions": [
+    "**/.svn",
+    "**/.hg",
+    "**/.jj",
+    "**/.sl",
+    "**/.repo",
+    "**/CVS",
+    "**/.DS_Store",
+    "**/Thumbs.db",
+    "**/.classpath",
+    "**/.settings",
+  ],
+
+  // Git and Version Control
+  "diff_view_style": "unified",
   "git_panel": {
     "dock": "left",
+    "tree_view": true,
+    "show_count_badge": true,
   },
-  "text_rendering_mode": "subpixel",
+  "git": {
+    "inline_blame": {
+      "enabled": true,
+      "location": "status_bar",
+      "show_commit_summary": true,
+    },
+  },
+
+  // Language Intelligence
+  "code_lens": "menu",
+  "auto_signature_help": true,
+  "lsp_document_colors": "inlay",
+  "semantic_tokens": "combined",
+
+  // Editing and Formatting
+  "format_on_save": "on",
+  "languages": {
+    "JavaScript": {
+      "prettier": { "allowed": false },
+      "formatter": [
+        { "language_server": { "name": "oxfmt" } },
+        { "code_action": "source.fixAll.oxc" },
+      ],
+    },
+    "TypeScript": {
+      "prettier": { "allowed": false },
+      "formatter": [
+        { "language_server": { "name": "oxfmt" } },
+        { "code_action": "source.fixAll.oxc" },
+      ],
+    },
+    "TSX": {
+      "prettier": { "allowed": false },
+      "formatter": [
+        { "language_server": { "name": "oxfmt" } },
+        { "code_action": "source.fixAll.oxc" },
+      ],
+    },
+  },
+
+  // AI Agents
+
+  // External agent servers
   "agent_servers": {
-    "claude-acp": {
+    "codex-acp": {
+      "type": "registry",
       "default_config_options": {
-        "model": "claude-fable-5-1",
+        "model": "gpt-6.1-sol",
+        "reasoning_effort": "high",
+      },
+    },
+    "claude-acp": {
+      "type": "registry",
+      "default_config_options": {
+        "model": "claude-opus-5-5",
         "mode": "plan",
       },
-      "type": "registry",
-    },
-    "github-copilot-cli": {
-      "type": "registry",
-    },
-    "github-copilot": {
-      "type": "registry",
     },
   },
-  "redact_private_values": false,
-  "collaboration_panel": {
-    "dock": "left",
-    "default_width": 240.0,
+
+  // Agent panel and defaults
+  "agent": {
+    "dock": "right",
+    "threads_sidebar": {
+      "position": "right",
+    },
+    "default_profile": "ask",
+    "default_model": {
+      "effort": "high",
+      "model": "gpt-6.1-sol",
+      "provider": "openai",
+    },
+    "play_sound_when_agent_done": "always",
   },
+
+  // Terminal
+  "terminal": {
+    "dock": "bottom",
+    "font_family": "Liga SFMono Nerd Font",
+    "font_fallbacks": [".ZedMono"],
+    "cursor_shape": "bar",
+    "blinking": "on",
+  },
+
+  // Extensions
+  "auto_install_extensions": {
+    "color-highlight": true,
+    "comment": true,
+    "csv": true,
+    "docker-compose": true,
+    "dockerfile": true,
+    "emmet": true,
+    "git-firefly": true,
+    "go-snippets": true,
+    "html": true,
+    "ini": true,
+    "make": true,
+    "mcp-server-github": true,
+    "nginx": true,
+    "oxc": true,
+    "python-snippets": true,
+    "rainbow-csv": true,
+    "react-typescript-snippets": true,
+    "scss": true,
+    "shadcn-mcp": true,
+    "symbols": true,
+    "toml": true,
+    "typescript-snippets": true,
+    "xml": true,
+  },
+
+  // Privacy and Telemetry
+  "redact_private_values": true,
   "telemetry": {
     "diagnostics": true,
     "metrics": false,
   },
-  "git": {
-    "inline_blame": {
-      "show_commit_summary": true,
-    },
-  },
-  "agent_buffer_font_size": 13,
-  "confirm_quit": true,
-  "formatter": "prettier",
-  "buffer_font_family": "Liga SFMono Nerd Font",
-  "agent": {
-    "dock": "right",
-    "favorite_models": [
-      {
-        "provider": "copilot_chat",
-        "model": "claude-sonnet-4.6",
-        "enable_thinking": false,
-      },
-      {
-        "provider": "copilot_chat",
-        "model": "claude-opus-4.6",
-        "enable_thinking": false,
-      },
-      {
-        "provider": "copilot_chat",
-        "model": "claude-haiku-4.5",
-        "enable_thinking": false,
-      },
-      {
-        "provider": "copilot_chat",
-        "model": "gpt-5.3-codex",
-        "enable_thinking": false,
-      },
-    ],
-    "profiles": {},
-    "default_profile": "ask",
-    "default_model": {
-      "effort": "high",
-      "model": "gpt-5.3-codex",
-      "provider": "copilot_chat",
-    },
-    "model_parameters": [],
-    "play_sound_when_agent_done": "always",
-  },
-  "agent_ui_font_size": 14.0,
-  "buffer_font_size": 13.0,
-  "format_on_save": "on",
-  "icon_theme": "Symbols Icon Theme",
-  "lsp_document_colors": "background",
-  "project_panel": {
-    "dock": "left",
-    "indent_size": 16,
-  },
-  "terminal": {
-    "dock": "bottom",
-    "cursor_shape": "bar",
-    "blinking": "on",
-    "font_family": "Liga SFMono Nerd Font",
-  },
-  "theme": "Houston",
-  "ui_font_family": "Liga SFMono Nerd Font",
-  "ui_font_size": 13,
-  // "languages": {
-  //   "HTML": {
-  //     "language_servers": ["eslint", "vscode-html-language-server"],
-  //   },
-  //   "CSS": {
-  //     "language_servers": ["eslint", "vscode-css-language-server"],
-  //     "formatter": "prettier",
-  //   },
-  //   "SCSS": {
-  //     "language_servers": ["eslint", "vscode-css-language-server"],
-  //     "formatter": "prettier",
-  //   },
-  //   "TypeScript": {
-  //     "language_servers": ["eslint", "typescript-language-server", "!vtsls"],
-  //     "formatter": "prettier",
-  //     "code_actions_on_format": {
-  //       "source.fixAll.eslint": true,
-  //     },
-  //   },
-  //   "TSX": {
-  //     "language_servers": ["eslint", "typescript-language-server", "!vtsls"],
-  //     "formatter": "prettier",
-  //     "code_actions_on_format": {
-  //       "source.fixAll.eslint": true,
-  //     },
-  //   },
-  //   "JavaScript": {
-  //     "language_servers": ["eslint", "typescript-language-server", "!vtsls"],
-  //     "formatter": "prettier",
-  //     "code_actions_on_format": {
-  //       "source.fixAll.eslint": true,
-  //     },
-  //   },
-  // },
 }
