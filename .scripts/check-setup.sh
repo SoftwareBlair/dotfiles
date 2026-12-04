@@ -343,6 +343,8 @@ FIXTURE
 # Test eza's native and repository fallback paths without touching /etc.
 (
     load_setup_fixture
+    # Recorded installs must not depend on packages the host already has, such as gpg on CI.
+    package_installed() { return 1; }
     command() {
         if [[ "$1" == -v && "$2" == eza ]]; then return 1; fi
         builtin command "$@"
