@@ -148,6 +148,8 @@ remove_tracked_packages > /dev/null
     ln -s "$CHECK_TMP/foreign-source" "$HOME/.zshrc"
     main --dry-run -c uninstall <<< $'all\n\n2\ny' > "$CHECK_TMP/foreign-preview"
     grep -q 'Restore file' "$CHECK_TMP/foreign-preview"
+    # PLATFORM=arch on any host: dates come from whichever stat/date the host has.
+    grep -q '1) 2021-01-01 00:00:00' "$CHECK_TMP/foreign-preview"
     grep -q 'From backup.*.zshrc.backup.old/original' "$CHECK_TMP/foreign-preview"
     [[ -L "$HOME/.zshrc" && -f "$HOME/.zshrc.backup.old/original" ]]
     main -c uninstall <<< $'all\n\n2\nn' > /dev/null

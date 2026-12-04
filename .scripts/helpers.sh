@@ -309,8 +309,8 @@ plan_uninstall() {
         backups=() backup_times=()
         for backup in "$target".backup.*/original; do
             [[ -e "$backup" || -L "$backup" ]] || continue
-            if [[ "$PLATFORM" == macos ]]; then timestamp="$(stat -f %m "${backup%/original}")"
-            else timestamp="$(stat -c %Y "${backup%/original}")"; fi
+            # Probe the host's tools: tests simulate other platforms. GNU first, since BSD flags mean other things there.
+            timestamp="$(stat -c %Y "${backup%/original}" 2>/dev/null || stat -f %m "${backup%/original}")"
             backups+=("$backup") backup_times+=("$timestamp")
             slot=$((${#backups[@]}-1))
             while (( slot > 0 )); do
@@ -326,8 +326,8 @@ plan_uninstall() {
             ui_section "Backup for ${target##*/}"
             local backup_date
             for ((slot=0; slot<${#backups[@]}; slot++)); do
-                if [[ "$PLATFORM" == macos ]]; then backup_date="$(date -r "${backup_times[$slot]}" '+%Y-%m-%d %H:%M:%S %Z')"
-                else backup_date="$(date -d "@${backup_times[$slot]}" '+%Y-%m-%d %H:%M:%S %Z')"; fi
+                backup_date="$(date -d "@${backup_times[$slot]}" '+%Y-%m-%d %H:%M:%S %Z' 2>/dev/null ||
+                    date -r "${backup_times[$slot]}" '+%Y-%m-%d %H:%M:%S %Z')"
                 ui_value "$((slot+1))) $backup_date" "${backups[$slot]}"
             done
             while :; do
