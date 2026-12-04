@@ -210,6 +210,7 @@ and the Zsh checks for the AI linker and shell helpers. Run them separately for
 focused checks, or use a Bash 3.2 executable with the full suite to check
 compatibility with macOS's bundled Bash.
 They do not exercise full package installations on macOS, Fedora or Debian.
+GitHub Actions runs the suite on Ubuntu and with macOS's bundled Bash 3.2.
 
 ## License
 

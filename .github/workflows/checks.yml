@@ -1,0 +1,42 @@
+name: Checks
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  checks:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
+    env:
+      NO_COLOR: "1"
+      HOMEBREW_NO_AUTO_UPDATE: "1"
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Install test dependencies (Ubuntu)
+        if: runner.os == 'Linux'
+        run: sudo apt-get update && sudo apt-get install -y zsh ripgrep
+
+      - name: Install test dependencies (macOS)
+        if: runner.os == 'macOS'
+        run: brew install ripgrep
+
+      - name: Run checks
+        if: runner.os == 'Linux'
+        run: bash .scripts/check-setup.sh
+
+      # The suite passes "${BASH}" to every nested check, so this covers macOS's bundled Bash 3.2.
+      - name: Run checks with bundled Bash 3.2
+        if: runner.os == 'macOS'
+        run: |
+          /bin/bash -c '(( BASH_VERSINFO[0] == 3 ))' || { echo 'Expected Bash 3.2 at /bin/bash' >&2; exit 1; }
+          /bin/bash .scripts/check-setup.sh
