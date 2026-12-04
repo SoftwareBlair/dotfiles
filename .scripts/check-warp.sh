@@ -3,6 +3,7 @@ set -euo pipefail
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 CHECK_TMP="$(mktemp -d)"
 trap 'rm -rf "$CHECK_TMP"' EXIT
+source "$SCRIPT_DIR/isolate.sh"
 source "$SCRIPT_DIR/setup.sh"
 network_check() { echo 'Warp linking contacted the network' >&2; exit 1; }
 # Backup sorting needs a timestamp; keep the path tests independent of BSD/GNU stat.
@@ -62,6 +63,6 @@ for fixture_platform in macos arch; do
         cmp "$CHECK_TMP/$fixture_platform-source-before" "$CHECK_TMP/$fixture_platform-source-after"
     )
 done
-bash "$SCRIPT_DIR/setup.sh" --help > "$CHECK_TMP/help"
+"${BASH}" "$SCRIPT_DIR/setup.sh" --help > "$CHECK_TMP/help"
 grep -q 'symlink_warp' "$CHECK_TMP/help"
 echo "Passed: Warp paths, XDG overrides, dry runs, cancellation, backups, repeat linking and revert (Bash $BASH_VERSION)."

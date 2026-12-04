@@ -3,6 +3,7 @@ set -euo pipefail
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 CHECK_TMP="$(mktemp -d)"
 trap 'rm -rf "$CHECK_TMP"' EXIT
+source "$SCRIPT_DIR/isolate.sh"
 export HOME="$CHECK_TMP/home" NVM_DIR="$CHECK_TMP/home/.nvm"
 mkdir -p "$HOME"
 source "$SCRIPT_DIR/setup.sh"

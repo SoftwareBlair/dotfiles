@@ -4,6 +4,8 @@ set -euo pipefail
 CHECK_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 CHECK_TMP="$(mktemp -d)"
 trap 'rm -rf "$CHECK_TMP"' EXIT
+source "$CHECK_DIR/isolate.sh"
+command -v rg >/dev/null || { echo 'check-setup.sh requires ripgrep (rg).' >&2; exit 1; }
 export HOME="$CHECK_TMP/home"
 export ZDOTDIR="$HOME"
 export XDG_CONFIG_HOME="$HOME/.config"
@@ -145,23 +147,35 @@ COLOR_CHECK
 if [[ "${DOTFILES_CHECK_ISOLATION_CHILD:-}" != 1 ]]; then
     external="$CHECK_TMP/external"
     mkdir -p "$external/zsh" "$external/config/git" "$external/data" \
-        "$external/cache" "$external/nvm"
+        "$external/cache" "$external/state" "$external/nvm/alias/default.backup.existing"
     printf 'existing shell configuration\n' > "$external/zsh/.zshrc"
     printf 'existing shell environment\n' > "$external/zsh/.zshenv"
     printf 'existing prompt\n' > "$external/config/starship.toml"
     printf '[user]\n name = Existing User\n' > "$external/config/git/config"
     printf 'return 99\n' > "$external/nvm/nvm.sh"
+    # A restorable backup lets uninstall planning offer it, as on a real machine.
+    printf 'lts/*\n' > "$external/nvm/alias/default"
+    printf 'existing\n' > "$external/nvm/alias/default.backup.existing/original"
     cp -a "$external" "$CHECK_TMP/expected-external"
-    if ! DOTFILES_CHECK_ISOLATION_CHILD=1 ZDOTDIR="$external/zsh" \
-        XDG_CONFIG_HOME="$external/config" XDG_DATA_HOME="$external/data" \
-        XDG_CACHE_HOME="$external/cache" NVM_DIR="$external/nvm" \
-        STARSHIP_CONFIG="$external/config/starship.toml" \
-        GIT_CONFIG_GLOBAL="$external/config/git/config" \
+    external_paths=(ZDOTDIR="$external/zsh" XDG_CONFIG_HOME="$external/config"
+        XDG_DATA_HOME="$external/data" XDG_CACHE_HOME="$external/cache"
+        XDG_STATE_HOME="$external/state" NVM_DIR="$external/nvm"
+        STARSHIP_CONFIG="$external/config/starship.toml"
+        GIT_CONFIG_GLOBAL="$external/config/git/config")
+    if ! env DOTFILES_CHECK_ISOLATION_CHILD=1 "${external_paths[@]}" \
         DOTFILES_KERNEL=unsupported DOTFILES_OS_RELEASE="$external/missing-release" \
-        bash "$CHECK_DIR/check-setup.sh" > "$CHECK_TMP/isolation-output" 2>&1; then
+        "${BASH}" "$CHECK_DIR/check-setup.sh" > "$CHECK_TMP/isolation-output" 2>&1; then
         cat "$CHECK_TMP/isolation-output"
         exit 1
     fi
+    # Each check also runs alone, without this suite's exports in front of it.
+    for check in "$CHECK_DIR"/check-*.sh; do
+        [[ "$check" != */check-setup.sh ]] || continue
+        if ! env "${external_paths[@]}" "${BASH}" "$check" > "$CHECK_TMP/isolation-output" 2>&1; then
+            cat "$CHECK_TMP/isolation-output"
+            exit 1
+        fi
+    done
     diff -r "$CHECK_TMP/expected-external" "$external"
 fi
 
@@ -1218,24 +1232,25 @@ BUN_INSTALL_FIXTURE
 )
 
 # Run Zsh from another working directory through the installed symlink.
+# Homebrew's nvm can load without NVM_DIR, so the hook follows nvm instead of being absent.
 cd "$CHECK_TMP"
 EXPECT_DOTFILES_DIR="$DOTFILES_DIR" ZDOTDIR="$HOME" zsh -d -i -c '[[ "$DOTFILES_DIR" == "$EXPECT_DOTFILES_DIR" ]] &&
     [[ "$STARSHIP_CONFIG" == "$EXPECT_DOTFILES_DIR/.config/starship.toml" ]] &&
-    (( $+aliases[l] )) && (( ! $+functions[load-nvmrc] ))' > "$CHECK_TMP/zsh-output" 2>&1 || {
+    (( $+aliases[l] )) && (( $+functions[load-nvmrc] == $+functions[nvm] ))' > "$CHECK_TMP/zsh-output" 2>&1 || {
     cat "$CHECK_TMP/zsh-output"; exit 1;
 }
 [[ ! -s "$CHECK_TMP/zsh-output" ]] || { cat "$CHECK_TMP/zsh-output"; exit 1; }
 (
     curl() { [[ "${1:-}" == -fsSI ]]; }
     export -f curl
-    bash "$CHECK_DIR/setup.sh" --dry-run
+    "${BASH}" "$CHECK_DIR/setup.sh" --dry-run
 )
-if bash "$CHECK_DIR/setup.sh" -c not_a_command >/dev/null 2>&1; then
+if "${BASH}" "$CHECK_DIR/setup.sh" -c not_a_command >/dev/null 2>&1; then
     echo 'Unexpected arbitrary command execution' >&2; exit 1
 fi
 # GUI installation commands must no longer be accepted, including on macOS.
 for removed in install_warp install_raycast uninstall_nvm; do
-    if DOTFILES_KERNEL=Darwin bash "$CHECK_DIR/setup.sh" -c "$removed" >/dev/null 2>&1; then
+    if DOTFILES_KERNEL=Darwin "${BASH}" "$CHECK_DIR/setup.sh" -c "$removed" >/dev/null 2>&1; then
         echo "Unexpected GUI installer: $removed" >&2; exit 1
     fi
 done
