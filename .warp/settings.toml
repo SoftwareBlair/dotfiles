@@ -43,7 +43,7 @@ override_opacity = 100
 override_blur = 64
 
 [appearance.icon]
-app_icon = "original"
+app_icon = "classic_3"
 
 [appearance.tabs]
 workspace_decoration_visibility = "always_show"

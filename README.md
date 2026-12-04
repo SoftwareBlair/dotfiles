@@ -106,6 +106,46 @@ XDG config/data directories on Linux.
 The repo files contain Mac-specific theme and startup paths; adjust them for your
 computer. Warp settings changes may edit the linked repo file.
 
+## AI tools
+
+Shared engineering instructions live in `ai/AGENTS.md`. Personal skills maintained
+in this repo live in `ai/skills/<name>/`; `council` is the first one.
+
+Create or verify their links separately from terminal setup:
+
+```bash
+zsh ai/link.zsh --dry-run
+zsh ai/link.zsh
+```
+
+The linker connects `ai/AGENTS.md` to `~/.codex/AGENTS.md` and
+`~/.claude/CLAUDE.md`. It links each skill folder into `~/.agents/skills` for
+Codex and `~/.claude/skills` for Claude Code. Existing links that resolve to the
+same source are kept, including indirect links. Conflicting files, directories
+or broken links stop the command before it creates any links; merge or move
+those entries aside yourself. Other installed skills stay in place.
+
+Edit shared files in this repo. Keep the checkout at its installed path, and
+restart clients or start fresh sessions after changing discovery links. Do not
+add a second Codex link under `~/.codex/skills` for the same skill.
+
+Council still uses the separately installed skills named in its `SKILL.md`;
+linking council does not install its dependencies or invoke its workflow.
+Third-party skills and app-managed plugins remain managed by their installers.
+
+Keep credentials, OAuth tokens, chat history, caches, project trust decisions,
+and app databases outside this repo. In particular, do not link entire
+`~/.claude` or `~/.codex` directories, or the stateful `~/.claude.json` file.
+MCP endpoints and non-secret registration commands can be versioned separately;
+each client keeps its own authentication. Client-specific settings should stay
+in separate files rather than forcing Codex and Claude to share a schema.
+
+Check the linker in an isolated temporary directory:
+
+```bash
+zsh .scripts/check-ai.zsh
+```
+
 ## Uninstall
 
 Run from the checkout used for setup:

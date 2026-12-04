@@ -67,6 +67,9 @@
     "show_close_button": "hover",
     "activate_on_close": "history",
   },
+  "title_bar": {
+    "show_branch_status_icon": true,
+  },
 
   // Editor Behavior
   "scroll_beyond_last_line": "off",
