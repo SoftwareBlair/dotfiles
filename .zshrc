@@ -26,7 +26,10 @@ _dotfiles_source_first() {
 }
 
 _dotfiles_brew_prefix=''
-if command -v brew >/dev/null 2>&1; then
+# brew shellenv exports HOMEBREW_PREFIX; reuse it to skip a subprocess on every shell start.
+if [[ -n "${HOMEBREW_PREFIX:-}" && -x "$HOMEBREW_PREFIX/bin/brew" ]]; then
+    _dotfiles_brew_prefix="$HOMEBREW_PREFIX"
+elif command -v brew >/dev/null 2>&1; then
     _dotfiles_brew_prefix="$(brew --prefix)"
 fi
 

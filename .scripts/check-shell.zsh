@@ -57,4 +57,25 @@ if take "$CHECK_TMP/existing"; then exit 1; fi
 unfunction mkdir
 [[ "$PWD" == "$(cd "$CHECK_TMP" && pwd)" ]]
 
-printf 'Passed: killport, tree and take helpers (zsh %s).\n' "$ZSH_VERSION"
+# .zshrc reuses a valid HOMEBREW_PREFIX and asks brew when that prefix has no executable bin/brew.
+for name in env path; do
+    mkdir -p "$CHECK_TMP/brew-$name/bin" "$CHECK_TMP/brew-$name/share/zsh-autosuggestions"
+    print -r -- "loaded_prefix=$name" > "$CHECK_TMP/brew-$name/share/zsh-autosuggestions/zsh-autosuggestions.zsh"
+done
+print -r -- '#!/bin/sh' > "$CHECK_TMP/brew-env/bin/brew"
+cat > "$CHECK_TMP/brew-path/bin/brew" <<BREW
+#!/bin/sh
+printf '%s\n' "\$*" >> "$CHECK_TMP/brew-calls"
+[ "\$*" = --prefix ] && printf '%s\n' "$CHECK_TMP/brew-path"
+exit 0
+BREW
+chmod +x "$CHECK_TMP"/brew-*/bin/brew
+for prefix expected asked in "$CHECK_TMP/brew-env" env no "$CHECK_TMP/missing" path yes '' path yes; do
+    : > "$CHECK_TMP/brew-calls"
+    loaded="$(HOME="$CHECK_TMP/home" HOMEBREW_PREFIX="$prefix" PATH="$CHECK_TMP/brew-path/bin:/usr/bin:/bin" \
+        zsh -f -c 'source "$1/.zshrc"; print -r -- "$loaded_prefix"' zsh "$SCRIPT_DIR/..")"
+    [[ "$loaded" == "$expected" ]]
+    if grep -qx -- --prefix "$CHECK_TMP/brew-calls"; then [[ "$asked" == yes ]]; else [[ "$asked" == no ]]; fi
+done
+
+printf 'Passed: killport, tree and take helpers, Homebrew prefix reuse (zsh %s).\n' "$ZSH_VERSION"
