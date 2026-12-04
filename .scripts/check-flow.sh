@@ -4,10 +4,8 @@ SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 CHECK_TMP="$(mktemp -d)"
 trap 'rm -rf "$CHECK_TMP"' EXIT
 source "$SCRIPT_DIR/isolate.sh"
-export HOME="$CHECK_TMP/home" XDG_CONFIG_HOME="$CHECK_TMP/home/.config" XDG_STATE_HOME="$CHECK_TMP/home/.state"
+export XDG_CONFIG_HOME="$HOME/.config" XDG_STATE_HOME="$HOME/.state"
 export GIT_CONFIG_GLOBAL="$HOME/.gitconfig" GNUPGHOME="$HOME/.gnupg"
-unset ZDOTDIR NVM_DIR
-mkdir -p "$HOME"
 source "$SCRIPT_DIR/setup.sh"
 detect_platform() { PLATFORM=arch; }
 network_check() { NETWORK_STATE=online; }

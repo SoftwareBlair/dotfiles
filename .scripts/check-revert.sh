@@ -5,12 +5,10 @@ CHECK_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 CHECK_TMP="$(mktemp -d)"
 trap 'rm -rf "$CHECK_TMP"' EXIT
 source "$CHECK_DIR/isolate.sh"
-export HOME="$CHECK_TMP/home" ZDOTDIR="$CHECK_TMP/home"
+export ZDOTDIR="$HOME"
 export XDG_CONFIG_HOME="$HOME/.config" XDG_STATE_HOME="$HOME/.state"
 export XDG_DATA_HOME="$HOME/.local/share" XDG_CACHE_HOME="$HOME/.cache"
-export GIT_CONFIG_GLOBAL="$HOME/.gitconfig" GIT_CONFIG_SYSTEM=/dev/null GIT_CONFIG_NOSYSTEM=1
-unset GIT_CONFIG_COUNT GIT_CONFIG_PARAMETERS
-mkdir -p "$HOME"
+export GIT_CONFIG_GLOBAL="$HOME/.gitconfig"
 source "$CHECK_DIR/setup.sh"
 detect_platform() { PLATFORM=arch; }
 sudo() { echo 'Unexpected sudo invocation' >&2; exit 1; }

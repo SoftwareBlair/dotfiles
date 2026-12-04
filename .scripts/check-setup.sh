@@ -6,7 +6,6 @@ CHECK_TMP="$(mktemp -d)"
 trap 'rm -rf "$CHECK_TMP"' EXIT
 source "$CHECK_DIR/isolate.sh"
 command -v rg >/dev/null || { echo 'check-setup.sh requires ripgrep (rg).' >&2; exit 1; }
-export HOME="$CHECK_TMP/home"
 export ZDOTDIR="$HOME"
 export XDG_CONFIG_HOME="$HOME/.config"
 export XDG_DATA_HOME="$HOME/.local/share"
@@ -15,10 +14,7 @@ export XDG_STATE_HOME="$HOME/.local/state"
 export NVM_DIR="$HOME/.nvm"
 export STARSHIP_CONFIG="$XDG_CONFIG_HOME/starship.toml"
 export GIT_CONFIG_GLOBAL="$HOME/.gitconfig"
-export GIT_CONFIG_SYSTEM=/dev/null
-export GIT_CONFIG_NOSYSTEM=1
-unset GIT_CONFIG_COUNT GIT_CONFIG_PARAMETERS DOTFILES_KERNEL DOTFILES_OS_RELEASE
-mkdir -p "$HOME"
+unset DOTFILES_KERNEL DOTFILES_OS_RELEASE
 # Load deterministic installer fixtures without network requests or Bun writes.
 load_setup_fixture() {
     source "$CHECK_DIR/setup.sh"
@@ -149,8 +145,9 @@ COLOR_CHECK
 # The child skips this block to avoid recursively spawning more checks.
 if [[ "${DOTFILES_CHECK_ISOLATION_CHILD:-}" != 1 ]]; then
     external="$CHECK_TMP/external"
-    mkdir -p "$external/zsh" "$external/config/git" "$external/data" \
+    mkdir -p "$external/home" "$external/zsh" "$external/config/git" "$external/data" \
         "$external/cache" "$external/state" "$external/nvm/alias/default.backup.existing"
+    printf 'existing home shell configuration\n' > "$external/home/.zshrc"
     printf 'existing shell configuration\n' > "$external/zsh/.zshrc"
     printf 'existing shell environment\n' > "$external/zsh/.zshenv"
     printf 'existing prompt\n' > "$external/config/starship.toml"
@@ -160,7 +157,7 @@ if [[ "${DOTFILES_CHECK_ISOLATION_CHILD:-}" != 1 ]]; then
     printf 'lts/*\n' > "$external/nvm/alias/default"
     printf 'existing\n' > "$external/nvm/alias/default.backup.existing/original"
     cp -a "$external" "$CHECK_TMP/expected-external"
-    external_paths=(ZDOTDIR="$external/zsh" XDG_CONFIG_HOME="$external/config"
+    external_paths=(HOME="$external/home" ZDOTDIR="$external/zsh" XDG_CONFIG_HOME="$external/config"
         XDG_DATA_HOME="$external/data" XDG_CACHE_HOME="$external/cache"
         XDG_STATE_HOME="$external/state" NVM_DIR="$external/nvm"
         STARSHIP_CONFIG="$external/config/starship.toml"
