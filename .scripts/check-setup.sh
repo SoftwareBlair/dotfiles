@@ -34,6 +34,9 @@ load_setup_fixture
 "${BASH}" "$CHECK_DIR/check-install.sh"
 "${BASH}" "$CHECK_DIR/check-warp.sh"
 "${BASH}" "$CHECK_DIR/check-links.sh"
+"${BASH}" "$CHECK_DIR/check-bash-compat.sh"
+zsh -f "$CHECK_DIR/check-ai.zsh"
+zsh -f "$CHECK_DIR/check-shell.zsh"
 
 # Captured prompts must remain readable and honor NO_COLOR and dumb terminals.
 (

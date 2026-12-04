@@ -143,7 +143,7 @@ in separate files rather than forcing Codex and Claude to share a schema.
 Check the linker in an isolated temporary directory:
 
 ```bash
-zsh .scripts/check-ai.zsh
+zsh -f .scripts/check-ai.zsh
 ```
 
 ## Uninstall
@@ -205,8 +205,10 @@ bash .scripts/check-setup.sh
 ```
 
 The `check-*` scripts are tests. They use temporary homes and mocked installers,
-with no network requests. Run them separately for focused checks, or use a Bash 3.2
-executable with the full suite to check compatibility with macOS's bundled Bash.
+with no network requests. The full suite also runs the Bash compatibility check
+and the Zsh checks for the AI linker and shell helpers. Run them separately for
+focused checks, or use a Bash 3.2 executable with the full suite to check
+compatibility with macOS's bundled Bash.
 They do not exercise full package installations on macOS, Fedora or Debian.
 
 ## License

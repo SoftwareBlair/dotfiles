@@ -52,7 +52,9 @@ _dotfiles_source_first \
 unfunction _dotfiles_source_first
 unset _dotfiles_brew_prefix
 
-# Vite+ bin (https://viteplus.dev)
+# Vite+ bin (https://viteplus.dev). .zshenv also loads it for non-interactive shells; login
+# shells reorder PATH afterwards (path_helper, .zprofile), so this puts Vite+ first again.
+# The env script removes duplicate entries.
 case "$OSTYPE" in
     darwin*) vite_env="$HOME/.vite-plus/env" ;;
     linux*)  vite_env="$HOME/.config/vite-plus/env" ;;
