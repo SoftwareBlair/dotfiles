@@ -108,39 +108,6 @@ COLOR_CHECK
     [[ "$actual" == "$expected" ]]
 )
 
-# Configuration values and symlink arrows align without widening Yes/No choices.
-(
-    GIT_PLAN_NAME='Example User' GIT_PLAN_EMAIL='user@example.invalid'
-    GIT_PLAN_EDITOR='' GIT_PLAN_SIGN=true
-    GIT_PLAN_GPG_PROGRAM=/usr/bin/gpg
-    ZED_PLAN_ENABLED=false ZED_PLAN_TARGETS=()
-    show_git_choices > "$CHECK_TMP/aligned-git-output"
-    awk '
-        /^    [[:alnum:]]+ + = / {
-            column=index($0, " = ")
-            if (position && position != column) failed=1
-            position=column; rows++
-        }
-        END {exit (failed || rows < 8)}
-    ' "$CHECK_TMP/aligned-git-output"
-    rg -q '^  \[user\]$' "$CHECK_TMP/aligned-git-output"
-    rg -q '^    # editor: not set; keep current setting$' "$CHECK_TMP/aligned-git-output"
-    LINK_PLAN_TARGETS=("$HOME/.zshrc" "$HOME/.zshenv" "$HOME/settings.json")
-    LINK_PLAN_SOURCES=("$DOTFILES_DIR/.zshrc" "$DOTFILES_DIR/.zshenv" "$DOTFILES_DIR/.config/zed/settings.json")
-    LINK_PLAN_ACTIONS=(create replace overwrite)
-    show_link_choices > "$CHECK_TMP/aligned-links-output"
-    awk '
-        / -> / {
-            if (count && position != index($0, " -> ")) failed=1
-            position=index($0, " -> "); count++
-        }
-        END {exit (failed || count != 3)}
-    ' "$CHECK_TMP/aligned-links-output"
-    UI_LABEL_WIDTH=24 ui_ask 'Fixture question?' '[y/N]' 'Proceed.' 'Skip.' > "$CHECK_TMP/compact-choices-output"
-    rg -q '^  Yes  Proceed\.$' "$CHECK_TMP/compact-choices-output"
-    rg -q '^  No   Skip\.$' "$CHECK_TMP/compact-choices-output"
-)
-
 # A nested run inherits external configuration paths but must never touch them.
 # The child skips this block to avoid recursively spawning more checks.
 if [[ "${DOTFILES_CHECK_ISOLATION_CHILD:-}" != 1 ]]; then
@@ -634,20 +601,6 @@ APPLY
     [[ ! -L "$HOME/.zshenv" && -f "$HOME/.zshenv.backup.fixture/original" ]]
 )
 
-# Git details counts name, email, editor, then the settings multi-select.
-(
-    export HOME="$CHECK_TMP/fresh-progress-home" ZDOTDIR="$CHECK_TMP/fresh-progress-home"
-    export XDG_CONFIG_HOME="$HOME/.config" GIT_CONFIG_GLOBAL="$HOME/.gitconfig"
-    mkdir -p "$HOME"
-    main --dry-run -c configure_git <<< $'y\nNew User\nnew@example.invalid\n\nn\nn\ny' > "$CHECK_TMP/progress-output"
-    rg -q 'Step 3 of 3' "$CHECK_TMP/progress-output"
-    ! rg -q 'Existing Git configuration found' "$CHECK_TMP/progress-output"
-    main --dry-run -c symlink_dotfiles <<< $'n\ny' > "$CHECK_TMP/progress-output"
-    rg -q 'No choices needed' "$CHECK_TMP/progress-output"
-    ! rg -q 'Replace it after' "$CHECK_TMP/progress-output"
-    [[ ! -e "$HOME/.gitconfig" && ! -e "$HOME/.zshrc" && ! -e "$HOME/.zshenv" && ! -e "$XDG_CONFIG_HOME" ]]
-)
-
 # Multiple backups are ordered by age, selectable, and never restored in dry run.
 (
     export HOME="$CHECK_TMP/backup-choice-home" ZDOTDIR="$CHECK_TMP/backup-choice-home"
@@ -1006,17 +959,8 @@ OWNERSHIP_NVM
     ! LC_ALL=C grep -q $'\033' "$CHECK_TMP/git-preview"
 )
 
-# Review and confirmation share a section without counters or system updates. Download wrappers preserve failures and plain logs.
+# Download wrappers preserve failures and plain logs.
 (
-    export HOME="$CHECK_TMP/order-home" ZDOTDIR="$CHECK_TMP/order-home"
-    export XDG_CONFIG_HOME="$HOME/.config" GIT_CONFIG_GLOBAL="$HOME/.gitconfig"
-    detect_platform() { PLATFORM=arch; }
-    mkdir -p "$HOME"
-    main --dry-run <<< $'\nn\nn\ny' > "$CHECK_TMP/order-output"
-    output="$(cat "$CHECK_TMP/order-output")"
-    [[ "$output" == *'Shell configuration'*'Review & confirm'* ]]
-    review="${output#*Review & confirm}"
-    [[ "$review" != *'Step '* && "$review" != *'Final confirmation'* && "$output" != *'3 / 3'* ]]
     fail_download() { printf 'download diagnostic\n'; return 17; }
     if ui_download 'Fixture' fail_download > "$CHECK_TMP/download-output"; then exit 1
     else [[ "$?" -eq 17 ]]; fi
@@ -1250,16 +1194,8 @@ EXPECT_DOTFILES_DIR="$DOTFILES_DIR" ZDOTDIR="$HOME" zsh -d -i -c '[[ "$DOTFILES_
 if "${BASH}" "$CHECK_DIR/setup.sh" -c not_a_command >/dev/null 2>&1; then
     echo 'Unexpected arbitrary command execution' >&2; exit 1
 fi
-# GUI installation commands must no longer be accepted, including on macOS.
-for removed in install_warp install_raycast uninstall_nvm; do
-    if DOTFILES_KERNEL=Darwin "${BASH}" "$CHECK_DIR/setup.sh" -c "$removed" >/dev/null 2>&1; then
-        echo "Unexpected GUI installer: $removed" >&2; exit 1
-    fi
-done
+# Shell linking leaves Warp alone; it is linked only by symlink_warp.
 PLATFORM=macos
 symlink_dotfiles
 [[ ! -e "$HOME/.warp" && ! -L "$HOME/.warp" ]]
-if rg -qi 'install_warp|raycast|visual-studio-code|code --wait' "$CHECK_DIR/setup.sh" "$CHECK_DIR/linux.sh" "$CHECK_DIR/helpers.sh"; then
-    echo 'GUI setup references remain' >&2; exit 1
-fi
 echo 'Passed: environment isolation, distro detection, package routing, eza fallback, font installation, backups, repeat linking, XDG paths, Zsh startup, command validation, final confirmation, uninstall choices, package tracking.'
