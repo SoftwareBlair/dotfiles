@@ -78,4 +78,13 @@ for prefix expected asked in "$CHECK_TMP/brew-env" env no "$CHECK_TMP/missing" p
     if grep -qx -- --prefix "$CHECK_TMP/brew-calls"; then [[ "$asked" == yes ]]; else [[ "$asked" == no ]]; fi
 done
 
-printf 'Passed: killport, tree and take helpers, Homebrew prefix reuse (zsh %s).\n' "$ZSH_VERSION"
+# Starship is skipped in dumb terminals, where it would print an error at every prompt.
+print -l '#!/bin/sh' 'echo starship_loaded=1' > "$CHECK_TMP/brew-path/bin/starship"
+chmod +x "$CHECK_TMP/brew-path/bin/starship"
+for term expected in dumb '' '' 1 xterm-256color 1; do
+    loaded="$(HOME="$CHECK_TMP/home" HOMEBREW_PREFIX= TERM="$term" PATH="$CHECK_TMP/brew-path/bin:/usr/bin:/bin" \
+        zsh -f -c 'source "$1/.zshrc"; print -r -- "${starship_loaded:-}"' zsh "$SCRIPT_DIR/..")"
+    [[ "$loaded" == "$expected" ]]
+done
+
+printf 'Passed: killport, tree and take helpers, Homebrew prefix reuse, Starship gating (zsh %s).\n' "$ZSH_VERSION"

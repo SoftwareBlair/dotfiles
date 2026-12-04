@@ -42,7 +42,8 @@ _dotfiles_source_first \
     "${_dotfiles_brew_prefix}/etc/profile.d/z.sh" \
     "${XDG_DATA_HOME:-$HOME/.local/share}/dotfiles/plugins/z/z.sh"
 
-if command -v starship >/dev/null 2>&1; then
+# Starship refuses dumb terminals and prints an error at every prompt there.
+if [[ "${TERM:-}" != dumb ]] && command -v starship >/dev/null 2>&1; then
     eval "$(starship init zsh)"
 fi
 
