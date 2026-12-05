@@ -1189,7 +1189,7 @@ EXPECT_DOTFILES_DIR="$DOTFILES_DIR" ZDOTDIR="$HOME" zsh -d -i -c '[[ "$DOTFILES_
 (
     curl() { [[ "${1:-}" == -fsSI ]]; }
     export -f curl
-    "${BASH}" "$CHECK_DIR/setup.sh" --dry-run
+    "${BASH}" "$CHECK_DIR/setup.sh" --dry-run < /dev/null
 )
 if "${BASH}" "$CHECK_DIR/setup.sh" -c not_a_command >/dev/null 2>&1; then
     echo 'Unexpected arbitrary command execution' >&2; exit 1
