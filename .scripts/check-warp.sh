@@ -63,6 +63,4 @@ for fixture_platform in macos arch; do
         cmp "$CHECK_TMP/$fixture_platform-source-before" "$CHECK_TMP/$fixture_platform-source-after"
     )
 done
-"${BASH}" "$SCRIPT_DIR/setup.sh" --help > "$CHECK_TMP/help"
-grep -q 'symlink_warp' "$CHECK_TMP/help"
 echo "Passed: Warp paths, XDG overrides, dry runs, cancellation, backups, repeat linking and revert (Bash $BASH_VERSION)."

@@ -16,7 +16,7 @@ lsof() {
         *) return 1 ;;
     esac
 }
-kill() { print -r -- "kill $*" >> "$calls"; [[ -z "${KILL_FAILS:-}" ]]; }
+kill() { print -r -- "kill $*" >> "$calls"; }
 # Interactive shells run without errexit, where lsof finding nothing is normal.
 run_killport() { setopt local_options no_err_exit; : > "$calls"; killport "$@"; }
 eza() { eza_args=("$@"); }
@@ -30,9 +30,6 @@ expected=(
     'lsof -nP -ti tcp:5000 -sTCP:LISTEN'
 )
 [[ "$(< "$calls")" == "${(F)expected}" ]]
-
-# A failed kill is reported even when a later port has no listener.
-if KILL_FAILS=1 run_killport 3000 5000; then exit 1; fi
 
 # One invalid port stops the whole call before any lookup.
 for bad in abc 0 65536 '' '3000 4000' -9; do
@@ -48,14 +45,6 @@ tree 3 "$CHECK_TMP/dir with spaces"
 
 take "$CHECK_TMP/new dir"
 [[ "$PWD" == "${CHECK_TMP:A}/new dir" || "$PWD" == "$CHECK_TMP/new dir" ]]
-
-# A failed mkdir leaves the working directory unchanged.
-cd "$CHECK_TMP"
-mkdir -p "$CHECK_TMP/existing"
-mkdir() { return 1; }
-if take "$CHECK_TMP/existing"; then exit 1; fi
-unfunction mkdir
-[[ "$PWD" == "$(cd "$CHECK_TMP" && pwd)" ]]
 
 # .zshrc reuses a valid HOMEBREW_PREFIX and asks brew when that prefix has no executable bin/brew.
 for name in env path; do

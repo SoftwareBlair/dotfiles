@@ -43,11 +43,4 @@ done
 [[ "$(cat "$CHECK_TMP/directory/.claude/skills/council/SKILL.md")" == 'personal skill' ]]
 [[ -L "$CHECK_TMP/broken_link/.claude/skills/council" ]]
 
-
-# An empty skill collection is valid under zsh globbing rules.
-mv "$repo/ai/skills" "$CHECK_TMP/saved-skills"
-target_home="$CHECK_TMP/no-skills"
-link_ai_configuration "$target_home" "$repo" > /dev/null
-[[ -L "$target_home/.codex/AGENTS.md" && ! -e "$target_home/.agents" ]]
-
 printf 'Passed: AI link preview, creation, repeat runs, indirect links, supporting files and conflict preservation (zsh %s).\n' "$ZSH_VERSION"

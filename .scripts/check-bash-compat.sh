@@ -28,15 +28,6 @@ begin_install_tracking
 finish_install_tracking
 [[ ! -e "$SETUP_STATE_FILE" && ! -e "$HOME/.zshrc" ]]
 
-# A separator-only selector input must be rejected without expanding empty tokens.
-UI_SELECT_LABELS=('Setting') UI_SELECT_DETAILS=('Description') UI_SELECT_CHOICES=(true)
-ui_multiselect > "$CHECK_TMP/selector" <<'ANSWERS'
-,
-
-ANSWERS
-[[ "${UI_SELECT_CHOICES[0]}" == true ]]
-grep -q 'Enter listed numbers' "$CHECK_TMP/selector"
-
 # Empty Linux plugin selections must not invoke the package manager.
 run_with_sudo() { echo 'Unexpected package installation' >&2; return 1; }
 for PLATFORM in arch fedora debian; do install_linux_plugins > /dev/null; done

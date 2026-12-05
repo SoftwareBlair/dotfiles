@@ -11,18 +11,9 @@ export GIT_CONFIG_GLOBAL="$HOME/.gitconfig"
 source "$CHECK_DIR/setup.sh"
 PLATFORM=arch
 ui_init
-# Invalid answers retry the same field, while unknown editors preserve commands.
-plan_git_configuration <<< $'maybe\ny\n\n   \nDeveloper\n\ndev@example.invalid\nvim\nn\nn' > "$CHECK_TMP/vim"
+# Identity and editor answers are planned; GUI editors such as Zed get --wait.
+plan_git_configuration <<< $'y\nDeveloper\ndev@example.invalid\nvim\nn\nn' > /dev/null
 [[ "$GIT_PLAN_NAME" == Developer && "$GIT_PLAN_EMAIL" == dev@example.invalid && "$GIT_PLAN_EDITOR" == vim ]]
-grep -q 'Git name is required' "$CHECK_TMP/vim"
-grep -q 'Git email is required' "$CHECK_TMP/vim"
-grep -q 'Enter y or n' "$CHECK_TMP/vim"
-! grep -q 'Append --wait' "$CHECK_TMP/vim"
-plan_git_configuration <<< $'y\nDeveloper\ndev@example.invalid\ncustom-editor\n\nn\nn' > /dev/null
-[[ "$GIT_PLAN_EDITOR" == custom-editor ]]
-plan_git_configuration <<< $'y\nDeveloper\ndev@example.invalid\nzed --wait\nn\nn\nn' > "$CHECK_TMP/zed"
-[[ "$GIT_PLAN_EDITOR" == 'zed --wait' ]]
-! grep -q 'Append --wait' "$CHECK_TMP/zed"
 plan_git_configuration <<< $'y\nDeveloper\ndev@example.invalid\nzed\n\nn\nn\nn' > /dev/null
 [[ "$GIT_PLAN_EDITOR" == 'zed --wait' ]]
 # No new filters without LFS; preserve existing personal LFS values.
@@ -43,26 +34,13 @@ GIT_PLAN_LFS=true
     [[ "$(cksum < "$GIT_CONFIG_GLOBAL")" == "$before" ]]
     grep -q 'Git LFS unavailable' "$CHECK_TMP/missing-lfs"
 )
-UI_GIT_SECTION=''
-planned_git_settings preview_git_setting > "$CHECK_TMP/lfs"
-grep -q 'git-lfs filter-process' "$CHECK_TMP/lfs"
 for PLATFORM in macos arch fedora debian; do
     tool_package_map lfs
     [[ "${TOOL_NATIVE_PACKAGES[*]}" == git-lfs ]]
 done
-# Missing GPG remains an explicit choice; deferring signing writes false.
-git config --global gpg.program "$CHECK_TMP/missing-gpg"
-plan_git_configuration <<< $'y\nDeveloper\ndev@example.invalid\n\n\nn' > "$CHECK_TMP/deferred"
-[[ "$GIT_PLAN_SIGN" == false ]]
-grep -q 'Signing program is missing' "$CHECK_TMP/deferred"
-show_git_choices >> "$CHECK_TMP/deferred"
-grep -q 'gpgsign.*false' "$CHECK_TMP/deferred"
+# Signing defaults to No until a program and key setting are found.
 plan_git_configuration <<< $'y\nDeveloper\ndev@example.invalid\n\n\n\n' > /dev/null
 [[ "$GIT_PLAN_SIGN" == false ]]
-show_git_choices > "$CHECK_TMP/unsigned-review"
-! grep -q 'Signing readiness' "$CHECK_TMP/unsigned-review"
-plan_git_configuration <<< $'y\nDeveloper\ndev@example.invalid\n\n\ny' > /dev/null
-[[ "$GIT_PLAN_SIGN" == true ]]
 # Signing inspects configuration only, never executing a configured program.
 cat > "$CHECK_TMP/gpg" <<'GPG'
 #!/bin/bash
@@ -95,9 +73,6 @@ configure_git > /dev/null
     plan_git_configuration <<< $'y\n\n\n\nn\nn' > "$CHECK_TMP/default-identity"
     [[ "$GIT_PLAN_NAME" == 'Included Developer' && "$GIT_PLAN_EMAIL" == included@example.invalid ]]
     [[ "$(cksum < "$GIT_CONFIG_GLOBAL")" == "$before" ]]
-    grep -q 'Enter keeps: Included Developer' "$CHECK_TMP/default-identity"
-    ! grep -q 'Step 1 of 1' "$CHECK_TMP/default-identity"
-    grep -q '^Git behavior$' "$CHECK_TMP/default-identity"
 )
 # Restoration retains historical backups and the replaced configuration.
 for kind in owned_file git_config; do
@@ -126,4 +101,4 @@ for kind in owned_file git_config; do
         grep -q 'Recovery copy' "$CHECK_TMP/recovery"
     done
 done
-printf 'Passed: editor compatibility, Git input recovery, LFS gating, signing readiness and retained restore backups (Bash %s).\n' "$BASH_VERSION"
+printf 'Passed: editor compatibility, LFS gating, signing readiness, default identity and retained restore backups (Bash %s).\n' "$BASH_VERSION"

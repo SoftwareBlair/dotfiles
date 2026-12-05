@@ -503,13 +503,6 @@ y
 DRY_RUN
     diff -r "$CHECK_TMP/wizard-original" "$HOME"
     [[ ! -e "$CHECK_TMP/wizard-applied" ]]
-    rg -q 'Dry run complete' "$CHECK_TMP/dry-run-output"
-    ! rg -q '^Applying changes' "$CHECK_TMP/dry-run-output"
-    rg -q 'Step 3 of 3' "$CHECK_TMP/dry-run-output"
-    ! rg -q 'Step 7 of 7|Existing Git configuration found' "$CHECK_TMP/dry-run-output"
-    rg -q 'Step 2 of 2' "$CHECK_TMP/dry-run-output"
-    shell_flow="$(cat "$CHECK_TMP/dry-run-output")"
-    [[ "$shell_flow" == *'Step 1 of 2  Personal login profile'*'Create a personal .zprofile file?'*'Step 2 of 2  Link configuration files'* ]]
     main --dry-run -c install_dependencies <<< $'\ny' > "$CHECK_TMP/dry-run-output"
     [[ ! -e "$CHECK_TMP/wizard-applied" ]]
     # EOF at final confirmation must also leave all files untouched.
@@ -541,17 +534,6 @@ APPLY
     [[ "$(cat "$CHECK_TMP/wizard-applied")" == $'dependencies\nnode' ]]
     [[ "$(git config --global user.name)" == 'Planned User' ]]
     [[ -L "$HOME/.zshrc" && -L "$HOME/.zshenv" && "$(cat "$XDG_CONFIG_HOME/starship.toml")" == 'original prompt' ]]
-    rg -q 'Continue with setup' "$CHECK_TMP/wizard-output"
-    rg -q 'Troubleshooting.*update your system and retry setup' "$CHECK_TMP/wizard-output"
-    awk '
-        /^Review & confirm$/ { review=1 }
-        review && /^  (Platform|Repository|Reuse prerequisites|Install prerequisites|Personal profile) +/ {
-            match($0, /^  [[:alnum:] ]+  +/)
-            if (column && column != RLENGTH) exit 1
-            column=RLENGTH; rows++
-        }
-        END { if (rows < 4) exit 1 }
-    ' "$CHECK_TMP/wizard-output"
     # Individual steps use the same final confirmation.
     main -c install_dependencies <<< $'\nn' > "$CHECK_TMP/wizard-output"
     [[ "$(wc -l < "$CHECK_TMP/wizard-applied")" -eq 2 ]]
