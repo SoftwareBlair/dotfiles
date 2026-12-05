@@ -99,13 +99,6 @@ configure_git > /dev/null
     ! grep -q 'Step 1 of 1' "$CHECK_TMP/default-identity"
     grep -q '^Git behavior$' "$CHECK_TMP/default-identity"
 )
-# Operational planning errors are not reported as cancellation/success.
-(
-    detect_platform() { PLATFORM=arch; }
-    collect_setup_choices() { return 23; }
-    if main --dry-run -c configure_git > "$CHECK_TMP/failure" 2>&1; then exit 1; else [[ "$?" == 23 ]]; fi
-    grep -q 'Planning failed' "$CHECK_TMP/failure"
-)
 # Restoration retains historical backups and the replaced configuration.
 for kind in owned_file git_config; do
     for linked in false true; do

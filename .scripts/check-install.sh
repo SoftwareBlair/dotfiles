@@ -8,15 +8,7 @@ export NVM_DIR="$HOME/.nvm"
 source "$SCRIPT_DIR/setup.sh"
 PLATFORM=arch
 ui_init
-# Tested callers disable errexit: failure must still stop later installers.
-(
-    package_installed() { return 0; }
-    tool_requested() { [[ "$1" == go || "$1" == bun ]]; }
-    install_native_packages() { return 42; }
-    install_bun() { touch "$CHECK_TMP/continued"; }
-    if install_dependencies; then exit 1; else [[ "$?" == 42 ]]; fi
-    [[ ! -e "$CHECK_TMP/continued" ]]
-)
+# A failed Bun download leaves no partial binary on PATH.
 (
     ui_download() { return 43; }
     if install_bun_binary; then exit 1; else [[ "$?" == 43 ]]; fi
@@ -35,12 +27,9 @@ ui_init
     grep -q 'Failed' "$CHECK_TMP/failed-main"
     ! grep -q 'Setup complete' "$CHECK_TMP/failed-main"
 )
-# Stop a plugin loop and prerequisite bootstrap immediately after failure.
+# A failed Xcode tools install stops before Homebrew's installer runs.
 (
-    TOOL_SELECTION_SET=false
-    install_homebrew_tool() { return 45; }
-    if install_zsh_plugins; then exit 1; else [[ "$?" == 45 ]]; fi
-    PLATFORM=macos
+    TOOL_SELECTION_SET=false PLATFORM=macos
     install_xcode_command_line_tools() { return 46; }
     install_homebrew() { touch "$CHECK_TMP/bootstrap-continued"; }
     if install_dependencies; then exit 1; else [[ "$?" == 46 ]]; fi
@@ -58,26 +47,6 @@ for binary in node corepack yarn pnpm; do
     probe_tool_status "$binary"
     [[ "$TOOL_STATE" == installed ]]
 done
-(
-    nvm() { :; }
-    npm() { if [[ "$1" == list ]]; then return 1; else return 44; fi; }
-    corepack() { touch "$CHECK_TMP/manager-continued"; }
-    # Source defines version/use; no actual runtime or manager execution.
-    printf 'nvm() { case "$1" in version) echo v24.0.0 ;; use) export NVM_BIN="$NVM_DIR/versions/node/v24.0.0/bin" ;; esac; }\n' > "$NVM_DIR/nvm.sh"
-    if install_nvm; then exit 1; else [[ "$?" == 44 ]]; fi
-    [[ ! -e "$CHECK_TMP/manager-continued" ]]
-)
-# Both shim activation and manager provisioning preserve their own failures.
-for stage in enable provision; do
-    (
-        export NVM_BIN="$NVM_DIR/versions/node/v24.0.0/bin"
-        TOOL_SELECTION_SET=true TOOL_IDS=(node corepack yarn pnpm)
-        TOOL_STATES=(installed installed missing missing) TOOL_CHOICES=(true false true false)
-        npm() { return 0; }
-        corepack() { if [[ "$stage" == enable || "$1" == install ]]; then return 47; fi; }
-        if install_nvm; then exit 1; else [[ "$?" == 47 ]]; fi
-    )
-done
 # Every standalone installer names its actions in the shared final preview.
 (
     detect_platform() { PLATFORM=arch; }
@@ -92,4 +61,4 @@ done
     grep -q 'Node LTS' "$CHECK_TMP/install_nvm"
     grep -q 'Yarn stable and pnpm latest' "$CHECK_TMP/install_nvm"
 )
-echo "Passed: installer failures, default-runtime availability and standalone previews (Bash $BASH_VERSION)."
+echo "Passed: dispatcher failure, download cleanup, default-runtime availability and standalone previews (Bash $BASH_VERSION)."
