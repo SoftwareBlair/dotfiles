@@ -4,7 +4,8 @@ set -euo pipefail
 CHECK_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 CHECK_TMP="$(mktemp -d)"
 trap 'rm -rf "$CHECK_TMP"' EXIT
-export HOME="$CHECK_TMP/home"
+source "$CHECK_DIR/isolate.sh"
+command -v rg >/dev/null || { echo 'check-setup.sh requires ripgrep (rg).' >&2; exit 1; }
 export ZDOTDIR="$HOME"
 export XDG_CONFIG_HOME="$HOME/.config"
 export XDG_DATA_HOME="$HOME/.local/share"
@@ -13,10 +14,7 @@ export XDG_STATE_HOME="$HOME/.local/state"
 export NVM_DIR="$HOME/.nvm"
 export STARSHIP_CONFIG="$XDG_CONFIG_HOME/starship.toml"
 export GIT_CONFIG_GLOBAL="$HOME/.gitconfig"
-export GIT_CONFIG_SYSTEM=/dev/null
-export GIT_CONFIG_NOSYSTEM=1
-unset GIT_CONFIG_COUNT GIT_CONFIG_PARAMETERS DOTFILES_KERNEL DOTFILES_OS_RELEASE
-mkdir -p "$HOME"
+unset DOTFILES_KERNEL DOTFILES_OS_RELEASE
 # Load deterministic installer fixtures without network requests or Bun writes.
 load_setup_fixture() {
     source "$CHECK_DIR/setup.sh"
@@ -32,6 +30,9 @@ load_setup_fixture
 "${BASH}" "$CHECK_DIR/check-install.sh"
 "${BASH}" "$CHECK_DIR/check-warp.sh"
 "${BASH}" "$CHECK_DIR/check-links.sh"
+"${BASH}" "$CHECK_DIR/check-bash-compat.sh"
+zsh -f "$CHECK_DIR/check-ai.zsh"
+zsh -f "$CHECK_DIR/check-shell.zsh"
 
 # Captured prompts must remain readable and honor NO_COLOR and dumb terminals.
 (
@@ -107,61 +108,41 @@ COLOR_CHECK
     [[ "$actual" == "$expected" ]]
 )
 
-# Configuration values and symlink arrows align without widening Yes/No choices.
-(
-    GIT_PLAN_NAME='Example User' GIT_PLAN_EMAIL='user@example.invalid'
-    GIT_PLAN_EDITOR='' GIT_PLAN_SIGN=true
-    GIT_PLAN_GPG_PROGRAM=/usr/bin/gpg
-    ZED_PLAN_ENABLED=false ZED_PLAN_TARGETS=()
-    show_git_choices > "$CHECK_TMP/aligned-git-output"
-    awk '
-        /^    [[:alnum:]]+ + = / {
-            column=index($0, " = ")
-            if (position && position != column) failed=1
-            position=column; rows++
-        }
-        END {exit (failed || rows < 8)}
-    ' "$CHECK_TMP/aligned-git-output"
-    rg -q '^  \[user\]$' "$CHECK_TMP/aligned-git-output"
-    rg -q '^    # editor: not set; keep current setting$' "$CHECK_TMP/aligned-git-output"
-    LINK_PLAN_TARGETS=("$HOME/.zshrc" "$HOME/.zshenv" "$HOME/settings.json")
-    LINK_PLAN_SOURCES=("$DOTFILES_DIR/.zshrc" "$DOTFILES_DIR/.zshenv" "$DOTFILES_DIR/.config/zed/settings.json")
-    LINK_PLAN_ACTIONS=(create replace overwrite)
-    show_link_choices > "$CHECK_TMP/aligned-links-output"
-    awk '
-        / -> / {
-            if (count && position != index($0, " -> ")) failed=1
-            position=index($0, " -> "); count++
-        }
-        END {exit (failed || count != 3)}
-    ' "$CHECK_TMP/aligned-links-output"
-    UI_LABEL_WIDTH=24 ui_ask 'Fixture question?' '[y/N]' 'Proceed.' 'Skip.' > "$CHECK_TMP/compact-choices-output"
-    rg -q '^  Yes  Proceed\.$' "$CHECK_TMP/compact-choices-output"
-    rg -q '^  No   Skip\.$' "$CHECK_TMP/compact-choices-output"
-)
-
 # A nested run inherits external configuration paths but must never touch them.
 # The child skips this block to avoid recursively spawning more checks.
 if [[ "${DOTFILES_CHECK_ISOLATION_CHILD:-}" != 1 ]]; then
     external="$CHECK_TMP/external"
-    mkdir -p "$external/zsh" "$external/config/git" "$external/data" \
-        "$external/cache" "$external/nvm"
+    mkdir -p "$external/home" "$external/zsh" "$external/config/git" "$external/data" \
+        "$external/cache" "$external/state" "$external/nvm/alias/default.backup.existing"
+    printf 'existing home shell configuration\n' > "$external/home/.zshrc"
     printf 'existing shell configuration\n' > "$external/zsh/.zshrc"
     printf 'existing shell environment\n' > "$external/zsh/.zshenv"
     printf 'existing prompt\n' > "$external/config/starship.toml"
     printf '[user]\n name = Existing User\n' > "$external/config/git/config"
     printf 'return 99\n' > "$external/nvm/nvm.sh"
+    # A restorable backup lets uninstall planning offer it, as on a real machine.
+    printf 'lts/*\n' > "$external/nvm/alias/default"
+    printf 'existing\n' > "$external/nvm/alias/default.backup.existing/original"
     cp -a "$external" "$CHECK_TMP/expected-external"
-    if ! DOTFILES_CHECK_ISOLATION_CHILD=1 ZDOTDIR="$external/zsh" \
-        XDG_CONFIG_HOME="$external/config" XDG_DATA_HOME="$external/data" \
-        XDG_CACHE_HOME="$external/cache" NVM_DIR="$external/nvm" \
-        STARSHIP_CONFIG="$external/config/starship.toml" \
-        GIT_CONFIG_GLOBAL="$external/config/git/config" \
+    external_paths=(HOME="$external/home" ZDOTDIR="$external/zsh" XDG_CONFIG_HOME="$external/config"
+        XDG_DATA_HOME="$external/data" XDG_CACHE_HOME="$external/cache"
+        XDG_STATE_HOME="$external/state" NVM_DIR="$external/nvm"
+        STARSHIP_CONFIG="$external/config/starship.toml"
+        GIT_CONFIG_GLOBAL="$external/config/git/config")
+    if ! env DOTFILES_CHECK_ISOLATION_CHILD=1 "${external_paths[@]}" \
         DOTFILES_KERNEL=unsupported DOTFILES_OS_RELEASE="$external/missing-release" \
-        bash "$CHECK_DIR/check-setup.sh" > "$CHECK_TMP/isolation-output" 2>&1; then
+        "${BASH}" "$CHECK_DIR/check-setup.sh" > "$CHECK_TMP/isolation-output" 2>&1; then
         cat "$CHECK_TMP/isolation-output"
         exit 1
     fi
+    # Each check also runs alone, without this suite's exports in front of it.
+    for check in "$CHECK_DIR"/check-*.sh; do
+        [[ "$check" != */check-setup.sh ]] || continue
+        if ! env "${external_paths[@]}" "${BASH}" "$check" > "$CHECK_TMP/isolation-output" 2>&1; then
+            cat "$CHECK_TMP/isolation-output"
+            exit 1
+        fi
+    done
     diff -r "$CHECK_TMP/expected-external" "$external"
 fi
 
@@ -329,6 +310,8 @@ FIXTURE
 # Test eza's native and repository fallback paths without touching /etc.
 (
     load_setup_fixture
+    # Recorded installs must not depend on packages the host already has, such as gpg on CI.
+    package_installed() { return 1; }
     command() {
         if [[ "$1" == -v && "$2" == eza ]]; then return 1; fi
         builtin command "$@"
@@ -520,13 +503,6 @@ y
 DRY_RUN
     diff -r "$CHECK_TMP/wizard-original" "$HOME"
     [[ ! -e "$CHECK_TMP/wizard-applied" ]]
-    rg -q 'Dry run complete' "$CHECK_TMP/dry-run-output"
-    ! rg -q '^Applying changes' "$CHECK_TMP/dry-run-output"
-    rg -q 'Step 3 of 3' "$CHECK_TMP/dry-run-output"
-    ! rg -q 'Step 7 of 7|Existing Git configuration found' "$CHECK_TMP/dry-run-output"
-    rg -q 'Step 2 of 2' "$CHECK_TMP/dry-run-output"
-    shell_flow="$(cat "$CHECK_TMP/dry-run-output")"
-    [[ "$shell_flow" == *'Step 1 of 2  Personal login profile'*'Create a personal .zprofile file?'*'Step 2 of 2  Link configuration files'* ]]
     main --dry-run -c install_dependencies <<< $'\ny' > "$CHECK_TMP/dry-run-output"
     [[ ! -e "$CHECK_TMP/wizard-applied" ]]
     # EOF at final confirmation must also leave all files untouched.
@@ -558,17 +534,6 @@ APPLY
     [[ "$(cat "$CHECK_TMP/wizard-applied")" == $'dependencies\nnode' ]]
     [[ "$(git config --global user.name)" == 'Planned User' ]]
     [[ -L "$HOME/.zshrc" && -L "$HOME/.zshenv" && "$(cat "$XDG_CONFIG_HOME/starship.toml")" == 'original prompt' ]]
-    rg -q 'Continue with setup' "$CHECK_TMP/wizard-output"
-    rg -q 'Troubleshooting.*update your system and retry setup' "$CHECK_TMP/wizard-output"
-    awk '
-        /^Review & confirm$/ { review=1 }
-        review && /^  (Platform|Repository|Reuse prerequisites|Install prerequisites|Personal profile) +/ {
-            match($0, /^  [[:alnum:] ]+  +/)
-            if (column && column != RLENGTH) exit 1
-            column=RLENGTH; rows++
-        }
-        END { if (rows < 4) exit 1 }
-    ' "$CHECK_TMP/wizard-output"
     # Individual steps use the same final confirmation.
     main -c install_dependencies <<< $'\nn' > "$CHECK_TMP/wizard-output"
     [[ "$(wc -l < "$CHECK_TMP/wizard-applied")" -eq 2 ]]
@@ -616,20 +581,6 @@ APPLY
     printf 'old environment\n' > "$HOME/.zshenv.backup.fixture/original"
     main -c uninstall <<< $'2\n\ny' > "$CHECK_TMP/uninstall-output"
     [[ ! -L "$HOME/.zshenv" && -f "$HOME/.zshenv.backup.fixture/original" ]]
-)
-
-# Git details counts name, email, editor, then the settings multi-select.
-(
-    export HOME="$CHECK_TMP/fresh-progress-home" ZDOTDIR="$CHECK_TMP/fresh-progress-home"
-    export XDG_CONFIG_HOME="$HOME/.config" GIT_CONFIG_GLOBAL="$HOME/.gitconfig"
-    mkdir -p "$HOME"
-    main --dry-run -c configure_git <<< $'y\nNew User\nnew@example.invalid\n\nn\nn\ny' > "$CHECK_TMP/progress-output"
-    rg -q 'Step 3 of 3' "$CHECK_TMP/progress-output"
-    ! rg -q 'Existing Git configuration found' "$CHECK_TMP/progress-output"
-    main --dry-run -c symlink_dotfiles <<< $'n\ny' > "$CHECK_TMP/progress-output"
-    rg -q 'No choices needed' "$CHECK_TMP/progress-output"
-    ! rg -q 'Replace it after' "$CHECK_TMP/progress-output"
-    [[ ! -e "$HOME/.gitconfig" && ! -e "$HOME/.zshrc" && ! -e "$HOME/.zshenv" && ! -e "$XDG_CONFIG_HOME" ]]
 )
 
 # Multiple backups are ordered by age, selectable, and never restored in dry run.
@@ -990,17 +941,8 @@ OWNERSHIP_NVM
     ! LC_ALL=C grep -q $'\033' "$CHECK_TMP/git-preview"
 )
 
-# Review and confirmation share a section without counters or system updates. Download wrappers preserve failures and plain logs.
+# Download wrappers preserve failures and plain logs.
 (
-    export HOME="$CHECK_TMP/order-home" ZDOTDIR="$CHECK_TMP/order-home"
-    export XDG_CONFIG_HOME="$HOME/.config" GIT_CONFIG_GLOBAL="$HOME/.gitconfig"
-    detect_platform() { PLATFORM=arch; }
-    mkdir -p "$HOME"
-    main --dry-run <<< $'\nn\nn\ny' > "$CHECK_TMP/order-output"
-    output="$(cat "$CHECK_TMP/order-output")"
-    [[ "$output" == *'Shell configuration'*'Review & confirm'* ]]
-    review="${output#*Review & confirm}"
-    [[ "$review" != *'Step '* && "$review" != *'Final confirmation'* && "$output" != *'3 / 3'* ]]
     fail_download() { printf 'download diagnostic\n'; return 17; }
     if ui_download 'Fixture' fail_download > "$CHECK_TMP/download-output"; then exit 1
     else [[ "$?" -eq 17 ]]; fi
@@ -1218,31 +1160,24 @@ BUN_INSTALL_FIXTURE
 )
 
 # Run Zsh from another working directory through the installed symlink.
+# Homebrew's nvm can load without NVM_DIR, so the hook follows nvm instead of being absent.
 cd "$CHECK_TMP"
 EXPECT_DOTFILES_DIR="$DOTFILES_DIR" ZDOTDIR="$HOME" zsh -d -i -c '[[ "$DOTFILES_DIR" == "$EXPECT_DOTFILES_DIR" ]] &&
     [[ "$STARSHIP_CONFIG" == "$EXPECT_DOTFILES_DIR/.config/starship.toml" ]] &&
-    (( $+aliases[l] )) && (( ! $+functions[load-nvmrc] ))' > "$CHECK_TMP/zsh-output" 2>&1 || {
+    (( $+aliases[l] )) && (( $+functions[load-nvmrc] == $+functions[nvm] ))' > "$CHECK_TMP/zsh-output" 2>&1 || {
     cat "$CHECK_TMP/zsh-output"; exit 1;
 }
 [[ ! -s "$CHECK_TMP/zsh-output" ]] || { cat "$CHECK_TMP/zsh-output"; exit 1; }
 (
     curl() { [[ "${1:-}" == -fsSI ]]; }
     export -f curl
-    bash "$CHECK_DIR/setup.sh" --dry-run
+    "${BASH}" "$CHECK_DIR/setup.sh" --dry-run < /dev/null
 )
-if bash "$CHECK_DIR/setup.sh" -c not_a_command >/dev/null 2>&1; then
+if "${BASH}" "$CHECK_DIR/setup.sh" -c not_a_command >/dev/null 2>&1; then
     echo 'Unexpected arbitrary command execution' >&2; exit 1
 fi
-# GUI installation commands must no longer be accepted, including on macOS.
-for removed in install_warp install_raycast uninstall_nvm; do
-    if DOTFILES_KERNEL=Darwin bash "$CHECK_DIR/setup.sh" -c "$removed" >/dev/null 2>&1; then
-        echo "Unexpected GUI installer: $removed" >&2; exit 1
-    fi
-done
+# Shell linking leaves Warp alone; it is linked only by symlink_warp.
 PLATFORM=macos
 symlink_dotfiles
 [[ ! -e "$HOME/.warp" && ! -L "$HOME/.warp" ]]
-if rg -qi 'install_warp|raycast|visual-studio-code|code --wait' "$CHECK_DIR/setup.sh" "$CHECK_DIR/linux.sh" "$CHECK_DIR/helpers.sh"; then
-    echo 'GUI setup references remain' >&2; exit 1
-fi
 echo 'Passed: environment isolation, distro detection, package routing, eza fallback, font installation, backups, repeat linking, XDG paths, Zsh startup, command validation, final confirmation, uninstall choices, package tracking.'

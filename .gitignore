@@ -5,6 +5,9 @@
 .config/*
 !.config/starship.toml
 
+# ~/.config links here, so keep app state and credentials ignored by default.
+!.config/zed/
 .config/zed/*
 !.config/zed/settings.json
-!.config/zed/themes/*
+!.config/zed/keymap.json
+!.config/zed/themes/

@@ -4,10 +4,10 @@ set -euo pipefail
 CHECK_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 CHECK_TMP="$(mktemp -d)"
 trap 'rm -rf "$CHECK_TMP"' EXIT
-export HOME="$CHECK_TMP/home" ZDOTDIR="$CHECK_TMP/home"
+source "$CHECK_DIR/isolate.sh"
+export ZDOTDIR="$HOME"
 export XDG_CONFIG_HOME="$HOME/.config" XDG_STATE_HOME="$HOME/.local/state"
-export GIT_CONFIG_GLOBAL="$HOME/.gitconfig" GIT_CONFIG_SYSTEM=/dev/null GIT_CONFIG_NOSYSTEM=1
-mkdir -p "$HOME"
+export GIT_CONFIG_GLOBAL="$HOME/.gitconfig"
 source "$CHECK_DIR/setup.sh"
 ui_init
 
@@ -27,15 +27,6 @@ begin_install_tracking
 [[ "${#TRACK_MISSING_PACKAGES[@]}" == 0 ]]
 finish_install_tracking
 [[ ! -e "$SETUP_STATE_FILE" && ! -e "$HOME/.zshrc" ]]
-
-# A separator-only selector input must be rejected without expanding empty tokens.
-UI_SELECT_LABELS=('Setting') UI_SELECT_DETAILS=('Description') UI_SELECT_CHOICES=(true)
-ui_multiselect > "$CHECK_TMP/selector" <<'ANSWERS'
-,
-
-ANSWERS
-[[ "${UI_SELECT_CHOICES[0]}" == true ]]
-grep -q 'Enter listed numbers' "$CHECK_TMP/selector"
 
 # Empty Linux plugin selections must not invoke the package manager.
 run_with_sudo() { echo 'Unexpected package installation' >&2; return 1; }

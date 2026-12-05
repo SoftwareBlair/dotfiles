@@ -25,22 +25,25 @@ alias gcb='git checkout -b'
 alias gbd='git branch -D'
 
 tree() {
-  default_level=2
-  default_path="."
-  default_ignore=".git|node_modules|dist|build|coverage|*.log|.nyc_output|*.zip"
+  local default_level=2 default_path=. default_ignore='.git|node_modules|dist|build|coverage|*.log|.nyc_output|*.zip'
 
   command -v eza >/dev/null 2>&1 || { print -u2 'This tree helper requires eza.'; return 1; }
-  eza --tree --level=${1:-$default_level} --all --binary --long --header --group-directories-first --ignore-glob=${3:-$default_ignore} ${2:-$default_path} --icons=always
+  eza --tree --level="${1:-$default_level}" --all --binary --long --header --group-directories-first --ignore-glob="${3:-$default_ignore}" "${2:-$default_path}" --icons=always
 }
 
 take() {
-  mkdir -p "$1"
-  cd "$1"
+  mkdir -p -- "$1" && cd -- "$1"
 }
 
+# Stops processes listening on each TCP port; validates every port before stopping any.
 killport() {
-  for port in "&@"
-  do
-    lsof -tiL"$port" | xargs kill
+  local port pids rc=0
+  for port in "$@"; do
+    [[ "$port" == <1-65535> ]] || { print -u2 "killport: invalid port: $port"; return 1; }
   done
+  for port in "$@"; do
+    pids=(${(f)"$(lsof -nP -ti tcp:"$port" -sTCP:LISTEN)"})
+    if (( ${#pids} )); then kill -- $pids || rc=$?; fi
+  done
+  return rc
 }

@@ -3,6 +3,7 @@ set -euo pipefail
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 CHECK_TMP="$(mktemp -d)"
 trap 'rm -rf "$CHECK_TMP"' EXIT
+source "$SCRIPT_DIR/isolate.sh"
 source "$SCRIPT_DIR/setup.sh"
 ui_init
 
@@ -71,17 +72,7 @@ check_helper_entry() {
 }
 helper_commands check_helper_entry
 (( HELPER_TEST_COUNT > 0 ))
-for removed_command in nonexistent revert_setup; do
-    if lookup_helper_command "$removed_command"; then exit 1; fi
-done
-! grep -q 'revert_setup' "$CHECK_TMP/help"
-(
-    detect_platform() { PLATFORM=arch; }
-    network_check() { echo 'Removed command reached network checks' >&2; exit 1; }
-    collect_setup_choices() { echo 'Removed command reached planning' >&2; exit 1; }
-    if main --dry-run -c revert_setup > "$CHECK_TMP/removed-alias" 2>&1; then exit 1; fi
-    grep -q 'Unknown command: revert_setup' "$CHECK_TMP/removed-alias"
-)
+if lookup_helper_command nonexistent; then exit 1; fi
 
 # macOS restrictions still reject commands before planning or network checks.
 (

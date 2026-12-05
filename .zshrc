@@ -26,7 +26,10 @@ _dotfiles_source_first() {
 }
 
 _dotfiles_brew_prefix=''
-if command -v brew >/dev/null 2>&1; then
+# brew shellenv exports HOMEBREW_PREFIX; reuse it to skip a subprocess on every shell start.
+if [[ -n "${HOMEBREW_PREFIX:-}" && -x "$HOMEBREW_PREFIX/bin/brew" ]]; then
+    _dotfiles_brew_prefix="$HOMEBREW_PREFIX"
+elif command -v brew >/dev/null 2>&1; then
     _dotfiles_brew_prefix="$(brew --prefix)"
 fi
 
@@ -39,7 +42,8 @@ _dotfiles_source_first \
     "${_dotfiles_brew_prefix}/etc/profile.d/z.sh" \
     "${XDG_DATA_HOME:-$HOME/.local/share}/dotfiles/plugins/z/z.sh"
 
-if command -v starship >/dev/null 2>&1; then
+# Starship refuses dumb terminals and prints an error at every prompt there.
+if [[ "${TERM:-}" != dumb ]] && command -v starship >/dev/null 2>&1; then
     eval "$(starship init zsh)"
 fi
 
@@ -52,7 +56,9 @@ _dotfiles_source_first \
 unfunction _dotfiles_source_first
 unset _dotfiles_brew_prefix
 
-# Vite+ bin (https://viteplus.dev)
+# Vite+ bin (https://viteplus.dev). .zshenv also loads it for non-interactive shells; login
+# shells reorder PATH afterwards (path_helper, .zprofile), so this puts Vite+ first again.
+# The env script removes duplicate entries.
 case "$OSTYPE" in
     darwin*) vite_env="$HOME/.vite-plus/env" ;;
     linux*)  vite_env="$HOME/.config/vite-plus/env" ;;

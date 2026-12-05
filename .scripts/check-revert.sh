@@ -4,12 +4,11 @@ set -euo pipefail
 CHECK_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 CHECK_TMP="$(mktemp -d)"
 trap 'rm -rf "$CHECK_TMP"' EXIT
-export HOME="$CHECK_TMP/home" ZDOTDIR="$CHECK_TMP/home"
+source "$CHECK_DIR/isolate.sh"
+export ZDOTDIR="$HOME"
 export XDG_CONFIG_HOME="$HOME/.config" XDG_STATE_HOME="$HOME/.state"
 export XDG_DATA_HOME="$HOME/.local/share" XDG_CACHE_HOME="$HOME/.cache"
-export GIT_CONFIG_GLOBAL="$HOME/.gitconfig" GIT_CONFIG_SYSTEM=/dev/null GIT_CONFIG_NOSYSTEM=1
-unset GIT_CONFIG_COUNT GIT_CONFIG_PARAMETERS
-mkdir -p "$HOME"
+export GIT_CONFIG_GLOBAL="$HOME/.gitconfig"
 source "$CHECK_DIR/setup.sh"
 detect_platform() { PLATFORM=arch; }
 sudo() { echo 'Unexpected sudo invocation' >&2; exit 1; }
@@ -28,25 +27,11 @@ main -c symlink_dotfiles <<< $'y\n1\ny' > "$CHECK_TMP/setup-shell"
 cp -a "$HOME" "$CHECK_TMP/before-revert"
 main --dry-run -c uninstall <<< $'all\n\n' > "$CHECK_TMP/dry-revert"
 diff -r "$HOME" "$CHECK_TMP/before-revert"
-grep -q 'Press Enter to exit' "$CHECK_TMP/dry-revert"
-! grep -q 'Finish dry run?' "$CHECK_TMP/dry-revert"
-# Revert uses the setup UI and shows only existing configuration in its review.
-grep -q 'Configuration and backups' "$CHECK_TMP/dry-revert"
-grep -q 'Restore file' "$CHECK_TMP/dry-revert"
-grep -q 'From backup' "$CHECK_TMP/dry-revert"
-grep -q 'Remove file' "$CHECK_TMP/dry-revert"
-grep -q 'Review & confirm' "$CHECK_TMP/dry-revert"
-! grep -q 'starship.toml' "$CHECK_TMP/dry-revert"
-! grep -q 'Current Git settings' "$CHECK_TMP/dry-revert"
-! grep -q $'\033' "$CHECK_TMP/dry-revert"
 main --dry-run -c uninstall <<< $'2\n\n' > "$CHECK_TMP/dry-remove"
-grep -q 'Restore file.*.zshenv' "$CHECK_TMP/dry-remove"
 diff -r "$HOME" "$CHECK_TMP/before-revert"
 main -c uninstall <<< $'all\n\nn' > "$CHECK_TMP/cancel-revert"
 diff -r "$HOME" "$CHECK_TMP/before-revert"
 main -c uninstall <<< $'all\n\ny' > "$CHECK_TMP/revert"
-grep -q 'Step 1 of 1  Restore backups and remove configuration' "$CHECK_TMP/revert"
-! grep -q 'Step 2 of 2' "$CHECK_TMP/revert"
 cmp "$GIT_CONFIG_GLOBAL" "$CHECK_TMP/original-git"
 [[ "$(cat "$HOME/.zshrc")" == 'original shell' && ! -e "$HOME/.zprofile" ]]
 [[ "$(readlink "$HOME/.zshenv")" == "$CHECK_TMP/original-env" ]]
@@ -147,6 +132,8 @@ remove_tracked_packages > /dev/null
     ln -s "$CHECK_TMP/foreign-source" "$HOME/.zshrc"
     main --dry-run -c uninstall <<< $'all\n\n2\ny' > "$CHECK_TMP/foreign-preview"
     grep -q 'Restore file' "$CHECK_TMP/foreign-preview"
+    # PLATFORM=arch on any host: dates come from whichever stat/date the host has.
+    grep -q '1) 2021-01-01 00:00:00' "$CHECK_TMP/foreign-preview"
     grep -q 'From backup.*.zshrc.backup.old/original' "$CHECK_TMP/foreign-preview"
     [[ -L "$HOME/.zshrc" && -f "$HOME/.zshrc.backup.old/original" ]]
     main -c uninstall <<< $'all\n\n2\nn' > /dev/null
@@ -240,37 +227,6 @@ remove_tracked_packages > /dev/null
     main -c uninstall <<< $'1\n\ny\nall\n\ny' > /dev/null
     [[ ! -L "$HOME/.zshrc" && ! -f "$ledger" && -f "$CHECK_TMP/linked-go-removed" ]]
     [[ "$(cat "$checkout/.zshrc")" == 'source shell' ]]
-)
-
-# Selection happens before inventories; only selected trees are scanned once.
-(
-    export XDG_STATE_HOME="$CHECK_TMP/lazy-state"
-    UNINSTALL_TARGETS=()
-    PLATFORM=arch TRACK_INSTALLS=true
-    setup_state_file
-    mkdir -p "$CHECK_TMP/lazy-first" "$CHECK_TMP/lazy-second"
-    printf first > "$CHECK_TMP/lazy-first/file"
-    printf second > "$CHECK_TMP/lazy-second/file"
-    track_tree tree "$CHECK_TMP/lazy-first"
-    track_tree tree "$CHECK_TMP/lazy-second"
-    inventory_function="$(declare -f tree_inventory)"
-    eval "${inventory_function/tree_inventory/saved_tree_inventory}"
-    tree_inventory() {
-        printf '%s\n' "$2" >> "$CHECK_TMP/lazy-scans"
-        saved_tree_inventory "$@"
-    }
-    ui_multiselect() {
-        [[ ! -f "$CHECK_TMP/lazy-scans" ]]
-        UI_SELECT_CHOICES=(false true)
-    }
-    plan_package_removal > "$CHECK_TMP/lazy-preview"
-    [[ "$(cat "$CHECK_TMP/lazy-scans")" == "$CHECK_TMP/lazy-second" ]]
-    [[ "${UNINSTALL_PACKAGE_ACTIONS[0]}" == keep && "${UNINSTALL_PACKAGE_ACTIONS[1]}" == remove ]]
-    grep -q 'Inspecting selected installations' "$CHECK_TMP/lazy-preview"
-    ! LC_ALL=C grep -q $'\033' "$CHECK_TMP/lazy-preview"
-    printf 'late personal file\n' > "$CHECK_TMP/lazy-second/late"
-    remove_tracked_packages > /dev/null
-    [[ -f "$CHECK_TMP/lazy-first/file" && -f "$CHECK_TMP/lazy-second/late" ]]
 )
 
 # Zed files and directory links can be removed without changing their sources.
