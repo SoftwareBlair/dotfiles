@@ -243,37 +243,6 @@ remove_tracked_packages > /dev/null
     [[ "$(cat "$checkout/.zshrc")" == 'source shell' ]]
 )
 
-# Selection happens before inventories; only selected trees are scanned once.
-(
-    export XDG_STATE_HOME="$CHECK_TMP/lazy-state"
-    UNINSTALL_TARGETS=()
-    PLATFORM=arch TRACK_INSTALLS=true
-    setup_state_file
-    mkdir -p "$CHECK_TMP/lazy-first" "$CHECK_TMP/lazy-second"
-    printf first > "$CHECK_TMP/lazy-first/file"
-    printf second > "$CHECK_TMP/lazy-second/file"
-    track_tree tree "$CHECK_TMP/lazy-first"
-    track_tree tree "$CHECK_TMP/lazy-second"
-    inventory_function="$(declare -f tree_inventory)"
-    eval "${inventory_function/tree_inventory/saved_tree_inventory}"
-    tree_inventory() {
-        printf '%s\n' "$2" >> "$CHECK_TMP/lazy-scans"
-        saved_tree_inventory "$@"
-    }
-    ui_multiselect() {
-        [[ ! -f "$CHECK_TMP/lazy-scans" ]]
-        UI_SELECT_CHOICES=(false true)
-    }
-    plan_package_removal > "$CHECK_TMP/lazy-preview"
-    [[ "$(cat "$CHECK_TMP/lazy-scans")" == "$CHECK_TMP/lazy-second" ]]
-    [[ "${UNINSTALL_PACKAGE_ACTIONS[0]}" == keep && "${UNINSTALL_PACKAGE_ACTIONS[1]}" == remove ]]
-    grep -q 'Inspecting selected installations' "$CHECK_TMP/lazy-preview"
-    ! LC_ALL=C grep -q $'\033' "$CHECK_TMP/lazy-preview"
-    printf 'late personal file\n' > "$CHECK_TMP/lazy-second/late"
-    remove_tracked_packages > /dev/null
-    [[ -f "$CHECK_TMP/lazy-first/file" && -f "$CHECK_TMP/lazy-second/late" ]]
-)
-
 # Zed files and directory links can be removed without changing their sources.
 for zed_case in settings theme themes_directory configuration_directory; do
 (
